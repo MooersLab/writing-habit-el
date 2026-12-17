@@ -732,32 +732,29 @@ Skip the work when neither the text nor point moved, unless FORCE."
 
 ;;;; Report
 
-(defun writing-habit-table-report-string (model)
-  "Return the four-part report on MODEL as Org text."
+(defun writing-habit-table--report-name (model)
+  "Return the Name part of the report on MODEL."
   (let* ((path (writing-habit-table-path model))
          (result (writing-habit-table-code-or-problem model))
-         (code (car result))
-         (overlaps (writing-habit-table-overlap-lines model))
-         (totals (writing-habit-table-totals model))
-         (check (writing-habit-table-legend-check model))
-         (defined (mapcar #'car (writing-habit-table-legend model)))
-         (used (writing-habit-table-used-codes model))
-         (unused (seq-remove (lambda (c) (member c used)) defined)))
+         (code (car result)))
+    (concat
+     "* Name\n"
+     (if code
+         (concat (format "Canonical name: =%s.org=\n\n" code)
+                 (writing-habit-name-format-week (writing-habit-name-decode code)) "\n"
+                 (cond ((null path) "\nThe table has not been saved yet.\n")
+                       ((writing-habit-table-name-matches-code model)
+                        "\nThe file is named canonically.\n")
+                       (t (format "\nThe file is named =%s=.  Run =writing-habit-table-rename-file= to fix it.\n"
+                                  (file-name-nondirectory path)))))
+       (format "No canonical name.  %s\n" (cdr result))))))
+
+(defun writing-habit-table--report-totals (model)
+  "Return the Totals part of the report on MODEL."
+  (let ((totals (writing-habit-table-totals model)))
     (cl-flet ((alist-lines (alist)
                 (mapconcat (lambda (c) (format "- %s :: %d min" (car c) (cdr c))) alist "\n")))
       (concat
-       "* Name\n"
-       (if code
-           (concat (format "Canonical name: =%s.org=\n\n" code)
-                   (writing-habit-name-format-week (writing-habit-name-decode code)) "\n"
-                   (cond ((null path) "\nThe table has not been saved yet.\n")
-                         ((writing-habit-table-name-matches-code model)
-                          "\nThe file is named canonically.\n")
-                         (t (format "\nThe file is named =%s=.  Run =writing-habit-table-rename-file= to fix it.\n"
-                                    (file-name-nondirectory path)))))
-         (format "No canonical name.  %s\n" (cdr result)))
-       (format "\n* Clashes (%d)\n" (length overlaps))
-       (if overlaps (mapconcat (lambda (l) (concat "- " l)) overlaps "\n") "No blocks overlap.")
        "\n\n* Totals\n** By day\n" (alist-lines (plist-get totals :day))
        "\n** By project\n" (alist-lines (plist-get totals :project))
        "\n** By activity\n" (alist-lines (plist-get totals :category))
@@ -774,43 +771,61 @@ Skip the work when neither the text nor point moved, unless FORCE."
                                                     (writing-habit-table-block-end b)
                                                     (writing-habit-table-block-letter b)))
                                 fallbacks "\n"))
-           ""))
-       "\n\n* Legend\n"
-       (mapconcat (lambda (r) (format "- %s :: %s %s%s" (nth 0 r) (nth 4 r) (nth 2 r)
-                                      (if (nth 3 r) (format " (%s)" (nth 3 r)) "")))
-                  (car check) "\n")
-       (if (cadr check) (format "\n\nUnresolved letters: %s" (string-join (cadr check) ", ")) "")
-       (if unused (format "\n\nUnused legend entries: %s" (string-join unused ", ")) "")
-       (let ((dups (writing-habit-table-duplicate-legend-codes model)))
-         (if dups
-             (concat "\n\nCodes defined more than once (the first wins):\n"
-                     (mapconcat (lambda (d) (format "- %s :: %s" (car d) (string-join (cdr d) " / ")))
-                                dups "\n"))
-           ""))
-       (let ((overrides (writing-habit-table-prefix-overrides model)))
-         (if overrides
-             (concat "\n\nCells whose activity letter overrides their section:\n"
-                     (mapconcat (lambda (b) (format "- %s-%s %s under %s counts as %s"
-                                                    (writing-habit-table-block-start b)
-                                                    (writing-habit-table-block-end b)
-                                                    (writing-habit-table-cell
-                                                     model (writing-habit-table-block-row b)
-                                                     (writing-habit-table-block-column b))
-                                                    (writing-habit-table-block-section b)
-                                                    (writing-habit-table-block-category b)))
-                                overrides "\n"))
-           ""))
-       (let ((defaults (writing-habit-table-legend-defaults model)))
-         (if defaults
-             (format "\n\nDefault activities: %s"
-                     (mapconcat (lambda (d) (format "%s %s" (car d) (cdr d))) defaults ", "))
-           ""))
-       (let ((stray (writing-habit-table-stray-risk-tags model)))
-         (if stray
-             (concat "\n\nRisk tags that name no class (use :safe: or :risky:):\n"
-                     (mapconcat (lambda (s) (format "- %s :: :%s:" (car s) (cdr s))) stray "\n"))
-           ""))
-       "\n"))))
+           ""))))))
+
+(defun writing-habit-table--report-legend (model)
+  "Return the Legend part of the report on MODEL."
+  (let* ((check (writing-habit-table-legend-check model))
+         (defined (mapcar #'car (writing-habit-table-legend model)))
+         (used (writing-habit-table-used-codes model))
+         (unused (seq-remove (lambda (c) (member c used)) defined)))
+    (concat
+     "\n\n* Legend\n"
+     (mapconcat (lambda (r) (format "- %s :: %s %s%s" (nth 0 r) (nth 4 r) (nth 2 r)
+                                    (if (nth 3 r) (format " (%s)" (nth 3 r)) "")))
+                (car check) "\n")
+     (if (cadr check) (format "\n\nUnresolved letters: %s" (string-join (cadr check) ", ")) "")
+     (if unused (format "\n\nUnused legend entries: %s" (string-join unused ", ")) "")
+     (let ((dups (writing-habit-table-duplicate-legend-codes model)))
+       (if dups
+           (concat "\n\nCodes defined more than once (the first wins):\n"
+                   (mapconcat (lambda (d) (format "- %s :: %s" (car d) (string-join (cdr d) " / ")))
+                              dups "\n"))
+         ""))
+     (let ((overrides (writing-habit-table-prefix-overrides model)))
+       (if overrides
+           (concat "\n\nCells whose activity letter overrides their section:\n"
+                   (mapconcat (lambda (b) (format "- %s-%s %s under %s counts as %s"
+                                                  (writing-habit-table-block-start b)
+                                                  (writing-habit-table-block-end b)
+                                                  (writing-habit-table-cell
+                                                   model (writing-habit-table-block-row b)
+                                                   (writing-habit-table-block-column b))
+                                                  (writing-habit-table-block-section b)
+                                                  (writing-habit-table-block-category b)))
+                              overrides "\n"))
+         ""))
+     (let ((defaults (writing-habit-table-legend-defaults model)))
+       (if defaults
+           (format "\n\nDefault activities: %s"
+                   (mapconcat (lambda (d) (format "%s %s" (car d) (cdr d))) defaults ", "))
+         ""))
+     (let ((stray (writing-habit-table-stray-risk-tags model)))
+       (if stray
+           (concat "\n\nRisk tags that name no class (use :safe: or :risky:):\n"
+                   (mapconcat (lambda (s) (format "- %s :: :%s:" (car s) (cdr s))) stray "\n"))
+         "")))))
+
+(defun writing-habit-table-report-string (model)
+  "Return the four-part report on MODEL as Org text."
+  (let ((overlaps (writing-habit-table-overlap-lines model)))
+    (concat
+     (writing-habit-table--report-name model)
+     (format "\n* Clashes (%d)\n" (length overlaps))
+     (if overlaps (mapconcat (lambda (l) (concat "- " l)) overlaps "\n") "No blocks overlap.")
+     (writing-habit-table--report-totals model)
+     (writing-habit-table--report-legend model)
+     "\n")))
 
 (defun writing-habit-table-report ()
   "Show the name, clashes, totals, and legend of the week in a side window."
