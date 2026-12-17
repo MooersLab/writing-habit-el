@@ -17,7 +17,7 @@ architecture.png
 
 schema-er.png
   Title:       writing-habit database schema (ER diagram)
-  Description: Entity-relationship diagram of the shared schema: two reference tables, three fact tables, and four comparison views.
+  Description: Entity-relationship diagram of the shared schema: eleven tables and thirteen views.
 
 workflow-loop.png
   Title:       writing-habit weekly loop

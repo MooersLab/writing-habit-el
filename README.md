@@ -286,9 +286,11 @@ With a prefix argument, the command also prompts for a table file and checks the
 
 ## Data model and interoperability
 
-Everything the three stages share lives in `schema.sql`: reference tables for the activities and projects, fact tables for planned blocks and actual sessions, generated columns for the block duration and the week's Monday, and four comparison views. 
+Everything the three stages share lives in `schema.sql`: two reference tables for the activities and projects, fact tables for planned blocks and actual sessions, tables for the week's metadata, the block objectives, the reviews, and the coach's log, generated columns for the block duration and the week's Monday, and thirteen views. 
 The database is portable, so a session written here reads identically through the Python package, and vice versa, because neither port owns the schema. 
 When the schema changes, it changes in `schema.sql`, and both ports pick it up.
+
+![The shared schema: eleven tables and thirteen views](assets/images/schema-er.png)
 
 Because Emacs runs only the first statement of a multi-statement string through `sqlite-execute`, `writing-habit-db-init` splits the schema into statements before running them. 
 The schema's string literals contain no semicolons, so the split is safe.
@@ -324,7 +326,7 @@ The package is split into focused files, all loaded by the `writing-habit.el` ag
 | `writing-habit-name.el` | Decode a schedule code and check it against a legend |
 | `writing-habit-plan.el` | Parse a weekly table through `writing-schedule.el` |
 | `writing-habit-track.el` | Manual, CSV, ICS, and org-clock capture |
-| `writing-habit-compare.el` | Run the four views and the streak |
+| `writing-habit-compare.el` | Run the comparison views and the streak |
 | `writing-habit-report.el` | Render the org report and the optional plot |
 | `writing-habit-dashboard.el` | Render the HTML dashboard |
 | `writing-habit-history.el` | Cross-week adherence history |

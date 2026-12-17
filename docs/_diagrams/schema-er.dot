@@ -4,7 +4,9 @@ digraph schema {
   fontname="Helvetica";
   fontsize=11;
   labelloc="t";
-  label="The shared schema: two reference tables, three fact tables, four views";
+  label="The shared schema: eleven tables and thirteen views";
+  nodesep=0.25;
+  ranksep=0.9;
   node [fontname="Helvetica", fontsize=10, shape=plaintext];
   edge [fontname="Helvetica", fontsize=9, color="#555555"];
 
@@ -16,18 +18,16 @@ digraph schema {
       <tr><td align="left">name  (generative | editing | support)</td></tr>
       <tr><td align="left">sort_order</td></tr>
     </table>>];
-
   project [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#dbe8f5">
       <tr><td bgcolor="#2f6fb2"><font color="white"><b>project</b></font></td></tr>
       <tr><td align="left"><b>project_id</b>  PK</td></tr>
       <tr><td align="left">code  (A, B, EM, W2 ...)</td></tr>
       <tr><td align="left">description</td></tr>
-      <tr><td align="left">risk_class  (safe | speculative | support)</td></tr>
+      <tr><td align="left">risk_class  (safe | speculative)</td></tr>
       <tr><td align="left">active</td></tr>
     </table>>];
-
-  // ---------- Fact tables ----------
+  // ---------- Plan and track ----------
   plan_block [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#dceede">
       <tr><td bgcolor="#2e8b57"><font color="white"><b>plan_block</b>  (schedule)</font></td></tr>
@@ -38,7 +38,6 @@ digraph schema {
       <tr><td align="left"><i>planned_min</i>  generated</td></tr>
       <tr><td align="left"><i>week_start</i>  generated</td></tr>
     </table>>];
-
   session [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#dceede">
       <tr><td bgcolor="#2e8b57"><font color="white"><b>session</b>  (track)</font></td></tr>
@@ -48,9 +47,9 @@ digraph schema {
       <tr><td align="left">project_id  FK</td></tr>
       <tr><td align="left">category_id  FK (nullable)</td></tr>
       <tr><td align="left">source, source_ref, note</td></tr>
+      <tr><td align="left">prospecting  (0 | 1)</td></tr>
       <tr><td align="left"><i>week_start</i>  generated</td></tr>
     </table>>];
-
   import_log [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#dceede">
       <tr><td bgcolor="#2e8b57"><font color="white"><b>import_log</b>  (provenance)</font></td></tr>
@@ -59,13 +58,74 @@ digraph schema {
       <tr><td align="left">rows_read, rows_inserted</td></tr>
       <tr><td align="left">tool_version, imported_at</td></tr>
     </table>>];
-
+  // ---------- Week metadata ----------
+  plan_week [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#f4efe4">
+      <tr><td bgcolor="#8a7b52"><font color="white"><b>plan_week</b>  (one row per planned week)</font></td></tr>
+      <tr><td align="left"><b>week_start</b>  PK</td></tr>
+      <tr><td align="left">schedule_code, table_path</td></tr>
+    </table>>];
+  week_context [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#f4efe4">
+      <tr><td bgcolor="#8a7b52"><font color="white"><b>week_context</b>  (tags of a week)</font></td></tr>
+      <tr><td align="left"><b>week_start, tag</b>  PK</td></tr>
+      <tr><td align="left">note</td></tr>
+    </table>>];
+  // ---------- Work intensity and the coach, keyed by the planned block ----------
+  block_objective [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e8e3f1">
+      <tr><td bgcolor="#6b5b95"><font color="white"><b>block_objective</b>  (what a block is for)</font></td></tr>
+      <tr><td align="left"><b>objective_id</b>  PK</td></tr>
+      <tr><td align="left">day, start_time, code</td></tr>
+      <tr><td align="left">position, text, origin</td></tr>
+      <tr><td align="left">done, done_at</td></tr>
+      <tr><td align="left"><i>week_start</i>  generated</td></tr>
+    </table>>];
+  session_review [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e8e3f1">
+      <tr><td bgcolor="#6b5b95"><font color="white"><b>session_review</b>  (how a block went)</font></td></tr>
+      <tr><td align="left"><b>review_id</b>  PK</td></tr>
+      <tr><td align="left">day, start_time, code</td></tr>
+      <tr><td align="left">objectives_committed, objectives_met</td></tr>
+      <tr><td align="left">focus, interruptions, output_units</td></tr>
+      <tr><td align="left">next_step, note, debrief</td></tr>
+      <tr><td align="left"><i>week_start</i>  generated</td></tr>
+    </table>>];
+  block_miss [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e8e3f1">
+      <tr><td bgcolor="#6b5b95"><font color="white"><b>block_miss</b>  (why a block was missed)</font></td></tr>
+      <tr><td align="left"><b>miss_id</b>  PK</td></tr>
+      <tr><td align="left">day, start_time, code</td></tr>
+      <tr><td align="left">question, reason</td></tr>
+      <tr><td align="left"><i>week_start</i>  generated</td></tr>
+    </table>>];
+  ai_log [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4" bgcolor="#e8e3f1">
+      <tr><td bgcolor="#6b5b95"><font color="white"><b>ai_log</b>  (every request to the coach)</font></td></tr>
+      <tr><td align="left"><b>log_id</b>  PK</td></tr>
+      <tr><td align="left">task, source</td></tr>
+      <tr><td align="left">facts, reply, accepted</td></tr>
+      <tr><td align="left">week_start</td></tr>
+    </table>>];
   // ---------- Views ----------
   node [shape=box, style="rounded,filled", fillcolor="#f6dfe8", color="#c94f7c", fontsize=10];
+  // One week
   v_project  [label="v_week_project\nplanned vs actual per project\n(adherence, Rule 10)"];
   v_category [label="v_week_category\nplanned vs actual per activity\n(Rule 2 balance)"];
   v_barbell  [label="v_week_barbell\nplanned vs actual per risk class\n(Rule 6 drift)"];
   v_day      [label="v_day_actual\nminutes and worked flag per day\n(streak, Rule 10)"];
+  v_prospect [label="v_week_prospecting\nrisky prospecting per week\nand project"];
+  // Across weeks
+  v_overall  [label="v_week_overall\noverall adherence per week\n(summed minutes)"];
+  v_pcat     [label="v_week_project_category\nplanned vs actual per\nproject and activity"];
+  v_pmean    [label="v_week_project_mean\nmean per-project adherence\nper week"];
+  v_cmean    [label="v_week_category_mean\nmean per-project adherence\nper activity per week"];
+  // Rollups of the weekly series
+  v_month    [label="v_month_overall\noverall adherence per month"];
+  v_context  [label="v_context_overall\noverall adherence per context tag"];
+  v_schedule [label="v_schedule_overall\noverall adherence per schedule code"];
+  // Reviews
+  v_review   [label="v_week_review\nreviews, objectives met,\nand mean focus per week"];
 
   // Foreign keys
   plan_block -> project  [label="project_id"];
@@ -73,8 +133,14 @@ digraph schema {
   session    -> project  [label="project_id"];
   session    -> category [label="category_id"];
 
-  // Views read from the fact and reference tables (dashed)
-  edge [style=dashed, color="#c94f7c", arrowhead=open];
+  // Keyed by the planned block as day, start time, and code, without a foreign key
+  edge [style=dotted, color="#6b5b95", fontcolor="#6b5b95", arrowhead=normal];
+  block_objective -> plan_block [label="day, start_time, code"];
+  session_review  -> plan_block;
+  block_miss      -> plan_block;
+
+  // Views read from the tables and from other views (dashed)
+  edge [style=dashed, color="#c94f7c", arrowhead=open, label=""];
   v_project  -> plan_block;
   v_project  -> session;
   v_category -> plan_block;
@@ -82,7 +148,22 @@ digraph schema {
   v_barbell  -> plan_block;
   v_barbell  -> session;
   v_day      -> session;
+  v_prospect -> session;
+  v_overall  -> plan_block;
+  v_overall  -> session;
+  v_pcat     -> plan_block;
+  v_pcat     -> session;
+  v_pmean    -> v_project;
+  v_cmean    -> v_pcat;
+  v_month    -> v_overall;
+  v_context  -> v_overall;
+  v_context  -> week_context;
+  v_schedule -> v_overall;
+  v_schedule -> plan_week;
+  v_review   -> session_review;
 
   { rank=same; category; project; }
-  { rank=same; v_project; v_category; v_barbell; v_day; }
+  { rank=same; plan_block; session; import_log; plan_week; week_context; }
+  { rank=same; v_project; v_category; v_barbell; v_day; v_prospect; v_overall; v_pcat; }
+  { rank=same; v_pmean; v_cmean; v_month; v_context; v_schedule; }
 }

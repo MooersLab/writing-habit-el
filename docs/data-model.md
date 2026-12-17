@@ -7,14 +7,17 @@ database. Any tool that reads and writes this schema can stand in for a stage,
 which is how this Emacs Lisp package and the Python twin share one database
 file.
 
-![Two reference tables, three fact tables, and four comparison views.](imgs/schema-er.png)
+![The shared schema: eleven tables and thirteen views.](imgs/schema-er.png)
 
-The schema has two reference tables, three fact tables, and four comparison
-views. The reference tables hold the things you name once, namely the three
-activities and your portfolio of projects. The fact tables hold the events,
-namely the planned blocks, the worked sessions, and a log of every import. The
-views turn those facts into the four numbers the compare stage reports, so the
-compare stage never writes its own aggregation SQL.
+The schema has eleven tables and thirteen views. Two reference tables hold the
+things you name once, namely the three activities and your portfolio of
+projects. Three fact tables hold the events, namely the planned blocks, the
+worked sessions, and a log of every import. Two tables record the schedule code
+and the context tags of each week, and four more hold the block objectives, the
+block reviews, the reasons for missed blocks, and the coach's log. Five of the
+views turn the facts into the numbers the compare stage reports, so the compare
+stage never writes its own aggregation SQL. The other eight feed the history,
+the seasons dashboard, and the review totals.
 
 ## Conventions
 

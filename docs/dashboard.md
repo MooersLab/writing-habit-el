@@ -4,7 +4,7 @@ The compare stage turns the plan-performance gap into numbers a writer can act
 on, and it presents them three ways. The org report is the quickest read inside
 Emacs, and it drops straight into a log. The optional bar chart is a single
 image. The HTML dashboard is the fullest view, and it is the shared rendering
-that the Python twin also produces. All three read the same four views, so they
+that the Python twin also produces. All three read the same views, so they
 always agree.
 
 ## The four measurements
