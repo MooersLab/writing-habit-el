@@ -614,6 +614,122 @@ the table that supplied the legend."
   "Return the twelve largest cells of ALIST, by minutes, ties in first-seen order."
   (seq-take (sort (copy-sequence alist) (lambda (a b) (> (cdr a) (cdr b)))) 12))
 
+(defun writing-habit-track--mytime-rows (src-path since until)
+  "Return the rows of the mytime.db at SRC-PATH from SINCE to UNTIL."
+  (let ((src (sqlite-open src-path)))
+    (unwind-protect
+        (sqlite-select
+         src
+         (concat "SELECT id, DateDashed, Start, \"End\", ProjectID,"
+                 " ProjectDirectory, Description, Activity FROM "
+                 writing-habit-track-sync-source-table
+                 " WHERE DateDashed >= ?"
+                 (if until " AND DateDashed <= ?" "")
+                 " ORDER BY DateDashed, Start")
+         (if until (list since until) (list since)))
+      (sqlite-close src))))
+
+(defun writing-habit-track--store-session (db report has-flag ref values note)
+  "Insert or update in DB the session that REF names, and count it in REPORT.
+VALUES lists the day, start, end, minutes, project, category, NOTE, and
+prospecting flag.  HAS-FLAG is non-nil when DB has the prospecting column."
+  ;; A dry run on a database made before the flag
+  ;; cannot read the column, so it compares the rest.
+  (let ((old (car (sqlite-select
+                   db (concat "SELECT session_id, day, start_time, end_time,"
+                              " actual_min, project_id, category_id, note, "
+                              (if has-flag "prospecting" "0")
+                              " FROM session WHERE source = 'sqlite'"
+                              " AND source_ref = ?")
+                   (list ref)))))
+    (cond
+     ((null old)
+      (sqlite-execute
+       db (concat "INSERT INTO session(day, start_time, end_time, actual_min,"
+                  " project_id, category_id, source, source_ref, note"
+                  (if has-flag ", prospecting" "")
+                  ") VALUES (?, ?, ?, ?, ?, ?, 'sqlite', ?, ?"
+                  (if has-flag ", ?" "") ")")
+       (append (seq-take values 6) (list ref note)
+               (and has-flag (last values))))
+      (cl-incf (writing-habit-sync-inserted report)))
+     ((not (equal (cdr old) values))
+      (sqlite-execute
+       db (concat "UPDATE session SET day = ?, start_time = ?, end_time = ?,"
+                  " actual_min = ?, project_id = ?, category_id = ?, note = ?"
+                  (if has-flag ", prospecting = ?" "")
+                  " WHERE session_id = ?")
+       (append (if has-flag values (butlast values))
+               (list (car old))))
+      (cl-incf (writing-habit-sync-updated report)))
+     (t (cl-incf (writing-habit-sync-unchanged report))))))
+
+(defun writing-habit-track--sync-row (db r report legends scope ranges has-flag ref-prefix)
+  "Sync the mytime row R into DB and count what happened to it in REPORT.
+LEGENDS is the closure of `writing-habit-track--legends'.  SCOPE and
+RANGES decide which projects are kept.  HAS-FLAG is non-nil when DB has
+the prospecting column, and REF-PREFIX starts each source reference."
+  (pcase-let* ((`(,id ,day0 ,start0 ,end0 ,project-id ,dir0 ,desc ,activity) r)
+               (day (writing-habit-track--string day0))
+               (start (writing-habit-track--clock start0))
+               (end (writing-habit-track--clock end0)))
+    (catch 'next
+      (when (or (string-empty-p day) (not start) (not end))
+        (cl-incf (writing-habit-sync-skipped-no-time report))
+        (throw 'next nil))
+      (let ((minutes (writing-habit-track--span start end))
+            (number (writing-habit-track--project-number project-id dir0))
+            (directory (writing-habit-track--string dir0)))
+        (when (<= minutes 0)
+          (cl-incf (writing-habit-sync-skipped-no-time report))
+          (throw 'next nil))
+        (when (and (not number) (string-empty-p directory))
+          (cl-incf (writing-habit-sync-skipped-no-project report))
+          (throw 'next nil))
+        (pcase-let* ((`(,numbers . ,semester)
+                      (funcall legends (writing-habit-track--monday day) report)))
+          (when (and (null numbers) (not (equal scope "all")))
+            (cl-incf (writing-habit-sync-skipped-no-legend report))
+            (throw 'next nil))
+          (let* ((letter (and number (cdr (assoc number numbers))))
+                 (listed (and (null letter) number numbers
+                              (member number semester) t))
+                 (on-semester (and listed (equal scope "semester")))
+                 (prospect (and (null letter) (not listed)
+                                (not (equal scope "legend")) numbers
+                                (writing-habit-track-in-ranges number ranges)
+                                t)))
+            (cond
+             (on-semester
+              (cl-incf (writing-habit-sync-semester-unplanned report)))
+             (prospect
+              (cl-incf (writing-habit-sync-prospecting report))
+              (writing-habit-track--prospected
+               report (if (string-empty-p directory) number directory) minutes))
+             ((and (null letter) (not (equal scope "all")))
+              (cl-incf (writing-habit-sync-skipped-not-in-legend report))
+              (writing-habit-track--left-out
+               report (if (string-empty-p directory) number directory) minutes)
+              (throw 'next nil)))
+            (let* ((code (or letter (if (string-empty-p directory) number directory)))
+                   (pid (writing-habit-db-get-or-create-project
+                         db code (unless (or letter (string-empty-p directory))
+                                   directory)))
+                   (tag (downcase (writing-habit-track--string activity)))
+                   (cat-name (and (not (string-empty-p tag)) (not (equal tag "none"))
+                                  (cdr (assoc (substring tag 0 1)
+                                              writing-habit-track--activity-prefix))))
+                   (cat-id (if cat-name
+                               (writing-habit-db-get-category-id db cat-name)
+                             (writing-habit-track--planned-category
+                              db day pid start end)))
+                   (note (writing-habit-track--nonempty
+                          (and (stringp desc) desc)))
+                   (ref (format "%s%s" ref-prefix id))
+                   (flag (if prospect 1 0))
+                   (values (list day start end minutes pid cat-id note flag)))
+              (writing-habit-track--store-session db report has-flag ref values note))))))))
+
 (cl-defun writing-habit-track-sync-mytime (db source &key since until (scope "semester")
                                               table dry-run
                                               (prospect-ranges
@@ -634,18 +750,7 @@ turns the label off.  Return a `writing-habit-sync'."
     (unless (file-regular-p src-path)
       (error "No time-tracking database at %s" src-path))
     (let* ((since (or since (writing-habit-track-default-since db)))
-           (rows (let ((src (sqlite-open src-path)))
-                   (unwind-protect
-                       (sqlite-select
-                        src
-                        (concat "SELECT id, DateDashed, Start, \"End\", ProjectID,"
-                                " ProjectDirectory, Description, Activity FROM "
-                                writing-habit-track-sync-source-table
-                                " WHERE DateDashed >= ?"
-                                (if until " AND DateDashed <= ?" "")
-                                " ORDER BY DateDashed, Start")
-                        (if until (list since until) (list since)))
-                     (sqlite-close src))))
+           (rows (writing-habit-track--mytime-rows src-path since until))
            (legends (writing-habit-track--legends db (and table (expand-file-name table))))
            (report (writing-habit-sync-create))
            (has-flag (progn (unless dry-run (writing-habit-db-migrate db))
@@ -656,95 +761,8 @@ turns the label off.  Return a `writing-habit-sync'."
       (condition-case err
           (dolist (r rows)
             (cl-incf (writing-habit-sync-rows-read report))
-            (pcase-let* ((`(,id ,day0 ,start0 ,end0 ,project-id ,dir0 ,desc ,activity) r)
-                         (day (writing-habit-track--string day0))
-                         (start (writing-habit-track--clock start0))
-                         (end (writing-habit-track--clock end0)))
-              (catch 'next
-                (when (or (string-empty-p day) (not start) (not end))
-                  (cl-incf (writing-habit-sync-skipped-no-time report))
-                  (throw 'next nil))
-                (let ((minutes (writing-habit-track--span start end))
-                      (number (writing-habit-track--project-number project-id dir0))
-                      (directory (writing-habit-track--string dir0)))
-                  (when (<= minutes 0)
-                    (cl-incf (writing-habit-sync-skipped-no-time report))
-                    (throw 'next nil))
-                  (when (and (not number) (string-empty-p directory))
-                    (cl-incf (writing-habit-sync-skipped-no-project report))
-                    (throw 'next nil))
-                  (pcase-let* ((`(,numbers . ,semester)
-                                (funcall legends (writing-habit-track--monday day) report)))
-                    (when (and (null numbers) (not (equal scope "all")))
-                      (cl-incf (writing-habit-sync-skipped-no-legend report))
-                      (throw 'next nil))
-                    (let* ((letter (and number (cdr (assoc number numbers))))
-                           (listed (and (null letter) number numbers
-                                        (member number semester) t))
-                           (on-semester (and listed (equal scope "semester")))
-                           (prospect (and (null letter) (not listed)
-                                          (not (equal scope "legend")) numbers
-                                          (writing-habit-track-in-ranges number ranges)
-                                          t)))
-                      (cond
-                       (on-semester
-                        (cl-incf (writing-habit-sync-semester-unplanned report)))
-                       (prospect
-                        (cl-incf (writing-habit-sync-prospecting report))
-                        (writing-habit-track--prospected
-                         report (if (string-empty-p directory) number directory) minutes))
-                       ((and (null letter) (not (equal scope "all")))
-                        (cl-incf (writing-habit-sync-skipped-not-in-legend report))
-                        (writing-habit-track--left-out
-                         report (if (string-empty-p directory) number directory) minutes)
-                        (throw 'next nil)))
-                      (let* ((code (or letter (if (string-empty-p directory) number directory)))
-                             (pid (writing-habit-db-get-or-create-project
-                                   db code (unless (or letter (string-empty-p directory))
-                                             directory)))
-                             (tag (downcase (writing-habit-track--string activity)))
-                             (cat-name (and (not (string-empty-p tag)) (not (equal tag "none"))
-                                            (cdr (assoc (substring tag 0 1)
-                                                        writing-habit-track--activity-prefix))))
-                             (cat-id (if cat-name
-                                         (writing-habit-db-get-category-id db cat-name)
-                                       (writing-habit-track--planned-category
-                                        db day pid start end)))
-                             (note (writing-habit-track--nonempty
-                                    (and (stringp desc) desc)))
-                             (ref (format "%s%s" ref-prefix id))
-                             (flag (if prospect 1 0))
-                             (values (list day start end minutes pid cat-id note flag))
-                             ;; A dry run on a database made before the flag
-                             ;; cannot read the column, so it compares the rest.
-                             (old (car (sqlite-select
-                                        db (concat "SELECT session_id, day, start_time, end_time,"
-                                                   " actual_min, project_id, category_id, note, "
-                                                   (if has-flag "prospecting" "0")
-                                                   " FROM session WHERE source = 'sqlite'"
-                                                   " AND source_ref = ?")
-                                        (list ref)))))
-                        (cond
-                         ((null old)
-                          (sqlite-execute
-                           db (concat "INSERT INTO session(day, start_time, end_time, actual_min,"
-                                      " project_id, category_id, source, source_ref, note"
-                                      (if has-flag ", prospecting" "")
-                                      ") VALUES (?, ?, ?, ?, ?, ?, 'sqlite', ?, ?"
-                                      (if has-flag ", ?" "") ")")
-                           (append (seq-take values 6) (list ref note)
-                                   (and has-flag (list flag))))
-                          (cl-incf (writing-habit-sync-inserted report)))
-                         ((not (equal (cdr old) values))
-                          (sqlite-execute
-                           db (concat "UPDATE session SET day = ?, start_time = ?, end_time = ?,"
-                                      " actual_min = ?, project_id = ?, category_id = ?, note = ?"
-                                      (if has-flag ", prospecting = ?" "")
-                                      " WHERE session_id = ?")
-                           (append (if has-flag values (butlast values))
-                                   (list (car old))))
-                          (cl-incf (writing-habit-sync-updated report)))
-                         (t (cl-incf (writing-habit-sync-unchanged report)))))))))))
+            (writing-habit-track--sync-row db r report legends scope ranges has-flag
+                                           ref-prefix))
         (error (sqlite-rollback db) (signal (car err) (cdr err))))
       (if dry-run
           (sqlite-rollback db)
