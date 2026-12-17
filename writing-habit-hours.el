@@ -109,6 +109,50 @@ It is the code and times when STARTS is non-nil, else an arrow."
   (let ((i (or (cl-position code codes :test #'equal) 0)))
     (nth (% i (length writing-habit-hours-colors)) writing-habit-hours-colors)))
 
+(defun writing-habit-hours--insert-cell (here codes pad)
+  "Insert one hour cell for HERE, the blocks that touch the hour, or nil.
+CODES are the project codes that set the colors, and PAD fits text to a cell."
+  (let* ((text (if here
+                   (mapconcat (lambda (h) (writing-habit-hours--label (car h) (cdr h))) here " ")
+                 "·"))
+         (cell (funcall pad text)))
+    (if here
+        (let ((b (car (car here))))
+          (insert (propertize cell
+                              'face (list :background (writing-habit-hours--color
+                                                       (writing-habit-table-block-letter b) codes)
+                                          :foreground "black")
+                              'writing-habit-hours-block b
+                              'help-echo (format "%s %s-%s, %s"
+                                                 (writing-habit-table-block-letter b)
+                                                 (writing-habit-table-block-start b)
+                                                 (writing-habit-table-block-end b)
+                                                 (writing-habit-table-block-category b)))))
+      (insert (propertize cell 'face 'shadow)))))
+
+(defun writing-habit-hours--insert-totals (blocks columns pad)
+  "Insert the row of minutes per day for BLOCKS under COLUMNS.
+PAD fits text to a cell."
+  (insert (propertize (concat "Total " (mapconcat
+                                       (lambda (c)
+                                         (let ((m (apply #'+ (mapcar #'writing-habit-table-block-minutes
+                                                                    (seq-filter (lambda (b) (= (writing-habit-table-block-offset b) (nth 1 c)))
+                                                                                blocks)))))
+                                           (funcall pad (format "%d min" m))))
+                                       columns " ")
+                              "\n")
+                      'face 'bold)))
+
+(defun writing-habit-hours--insert-legend (legend codes)
+  "Insert the entries of LEGEND, each code on its color among CODES."
+  (when legend
+    (insert "\n")
+    (dolist (entry legend)
+      (insert (propertize (format " %s " (car entry))
+                          'face (list :background (writing-habit-hours--color (car entry) codes)
+                                      :foreground "black"))
+              " " (or (nth 1 entry) "") "\n"))))
+
 (defun writing-habit-hours-string (table)
   "Return the hour dashboard of TABLE as a propertized string."
   (let* ((blocks (writing-habit-table-blocks table))
@@ -131,44 +175,13 @@ It is the code and times when STARTS is non-nil, else an arrow."
       (cl-loop for hour from (nth 0 grid) to (nth 1 grid) do
                (insert (format "%02d:00 " hour))
                (dolist (col columns)
-                 (let* ((here (gethash (cons hour (nth 1 col)) (nth 2 grid)))
-                        (text (if here
-                                  (mapconcat (lambda (h) (writing-habit-hours--label (car h) (cdr h))) here " ")
-                                "·"))
-                        (cell (funcall pad text)))
-                   (if here
-                       (let ((b (car (car here))))
-                         (insert (propertize cell
-                                             'face (list :background (writing-habit-hours--color
-                                                                      (writing-habit-table-block-letter b) codes)
-                                                         :foreground "black")
-                                             'writing-habit-hours-block b
-                                             'help-echo (format "%s %s-%s, %s"
-                                                                (writing-habit-table-block-letter b)
-                                                                (writing-habit-table-block-start b)
-                                                                (writing-habit-table-block-end b)
-                                                                (writing-habit-table-block-category b)))))
-                     (insert (propertize cell 'face 'shadow))))
+                 (writing-habit-hours--insert-cell
+                  (gethash (cons hour (nth 1 col)) (nth 2 grid)) codes pad)
                  (insert " "))
                (delete-char -1)
                (insert "\n"))
-      (insert (propertize (concat "Total " (mapconcat
-                                           (lambda (c)
-                                             (let ((m (apply #'+ (mapcar #'writing-habit-table-block-minutes
-                                                                        (seq-filter (lambda (b) (= (writing-habit-table-block-offset b) (nth 1 c)))
-                                                                                    blocks)))))
-                                               (funcall pad (format "%d min" m))))
-                                           columns " ")
-                                  "\n")
-                          'face 'bold))
-      (let ((legend (writing-habit-table-legend table)))
-        (when legend
-          (insert "\n")
-          (dolist (entry legend)
-            (insert (propertize (format " %s " (car entry))
-                                'face (list :background (writing-habit-hours--color (car entry) codes)
-                                            :foreground "black"))
-                    " " (or (nth 1 entry) "") "\n"))))
+      (writing-habit-hours--insert-totals blocks columns pad)
+      (writing-habit-hours--insert-legend (writing-habit-table-legend table) codes)
       (insert "\n" (propertize "RET jump to the block   o objectives   G suggest objectives   g refresh   q quit\n" 'face 'shadow))
       (buffer-string))))
 
