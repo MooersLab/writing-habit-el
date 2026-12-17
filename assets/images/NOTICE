@@ -39,6 +39,14 @@ plot.png
   Title:       writing-habit planned-versus-actual chart
   Description: Grouped bar chart of planned versus actual minutes per project for one week.
 
+report.png
+  Title:       writing-habit weekly report
+  Description: The weekly org report of one demo week exported to PDF: planned versus actual minutes per project, per activity, and per risk class, and the current streak.
+
+history.png
+  Title:       writing-habit weekly adherence history
+  Description: Five-panel plot of weekly adherence over twelve demo weeks: overall, the mean per project, and the generative, editing, and support activities.
+
 table-mode.gif
   Title:       writing-habit table mode
   Description: Animation of the weekly table mode: activity tints, the echo area, free-time rows, an inserted block, code completion, a clash, the week report, and a moved block.
@@ -53,6 +61,9 @@ views.gif
 
 The three GIFs were recorded in terminal Emacs 29.3 with the modus-operandi
 theme, and each carries the attribution in a GIF comment.
+
+report.png and history.png come from a demo database of made-up sessions
+that tools/images/demo.el builds.
 
 Suggested attribution:
   "writing-habit" figures by Blaine H. M. Mooers, licensed under CC BY 4.0. https://github.com/MooersLab/writing-habit-el
