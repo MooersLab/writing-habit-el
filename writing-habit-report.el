@@ -174,6 +174,99 @@ Python fails."
 
 ;;;; Rendering
 
+(defun writing-habit-report--project-section (proj)
+  "Return the lines of the By project section for the rows PROJ, or nil."
+  (when proj
+    (list ""
+          "* By project"
+          "#+CAPTION: Planned versus actual minutes and adherence per project."
+          "#+ATTR_LATEX: :booktabs t"
+          (writing-habit-report--table
+           '("Code" "Description" "Planned" "Actual" "Diff" "Adherence")
+           (mapcar (lambda (r)
+                     (list (cdr (assoc "code" r))
+                           (or (cdr (assoc "description" r)) "")
+                           (writing-habit-report--num r "planned_min")
+                           (writing-habit-report--num r "actual_min")
+                           (writing-habit-report--num r "diff_min")
+                           (writing-habit-report--fmt (cdr (assoc "adherence" r)))))
+                   proj)))))
+
+(defun writing-habit-report--activity-section (cat)
+  "Return the lines of the By activity section for the rows CAT, or nil."
+  (when cat
+    (list ""
+          "* By activity"
+          "#+CAPTION: Planned versus actual minutes per activity, the Rule 2 balance."
+          "#+ATTR_LATEX: :booktabs t"
+          (writing-habit-report--table
+           '("Activity" "Planned" "Actual")
+           (mapcar (lambda (r)
+                     (list (cdr (assoc "category" r))
+                           (writing-habit-report--num r "planned_min")
+                           (writing-habit-report--num r "actual_min")))
+                   cat)))))
+
+(defun writing-habit-report--barbell-section (bar prospect-min)
+  "Return the lines of the By barbell class section for the rows BAR, or nil.
+PROSPECT-MIN is the week's minutes of risky prospecting."
+  (when bar
+    (cl-flet ((sum-for (risk field)
+                (apply #'+ (mapcar (lambda (r) (cdr (assoc field r)))
+                                   (seq-filter
+                                    (lambda (r) (equal (cdr (assoc "risk_class" r)) risk))
+                                    bar)))))
+      (let ((p-plan (+ (sum-for "safe" "planned_min") (sum-for "speculative" "planned_min")))
+            (p-act (+ (sum-for "safe" "actual_min") (sum-for "speculative" "actual_min")))
+            (spec-plan (sum-for "speculative" "planned_min"))
+            (spec-act (sum-for "speculative" "actual_min")))
+        (append
+         (list ""
+               "* By barbell class"
+               "#+CAPTION: Planned versus actual minutes per risk class, the Rule 6 drift."
+               "#+ATTR_LATEX: :booktabs t"
+               (writing-habit-report--table
+                '("Risk class" "Planned" "Actual")
+                (mapcar (lambda (r)
+                          (list (or (cdr (assoc "risk_class" r)) "untagged")
+                                (writing-habit-report--num r "planned_min")
+                                (writing-habit-report--num r "actual_min")))
+                        bar))
+               (format "Speculative share: planned %s, actual %s."
+                       (writing-habit-report--pct spec-plan p-plan)
+                       (writing-habit-report--pct spec-act p-act)))
+         (when (> prospect-min 0)
+           (list (format (concat "Counting %d minutes of risky prospecting with the"
+                                 " speculative work, the risky share of actual time is %s.")
+                         prospect-min
+                         (writing-habit-report--pct (+ spec-act prospect-min)
+                                                    (+ p-act prospect-min))))))))))
+
+(defun writing-habit-report--prospecting-section (prospect prospect-min actual-total)
+  "Return the lines of the Risky prospecting section for the rows PROSPECT, or nil.
+PROSPECT-MIN is their minutes and ACTUAL-TOTAL the week's listed minutes."
+  (when prospect
+    (list ""
+          "* Risky prospecting"
+          (concat "#+CAPTION: Tracked work on projects on neither the week's legend nor"
+                  " the semester lists. It is left out of planned versus actual above.")
+          "#+ATTR_LATEX: :booktabs t"
+          (writing-habit-report--table
+           '("Project" "Sessions" "Minutes" "Weeks so far")
+           (mapcar (lambda (r)
+                     (let ((d (cdr (assoc "description" r))))
+                       (list (if (and d (not (equal d ""))) d (cdr (assoc "code" r)))
+                             (writing-habit-report--num r "sessions")
+                             (writing-habit-report--num r "actual_min")
+                             (writing-habit-report--num r "weeks_so_far"))))
+                   prospect))
+          (format (concat "%d minutes, %s of the week's tracked writing. Prospecting"
+                          " like this has a high risk of being abandoned for lack of"
+                          " time. Add a project worth keeping to a semester list and"
+                          " give it a block, or let it go.")
+                  prospect-min
+                  (writing-habit-report--pct prospect-min (+ actual-total prospect-min))))))
+
 (defun writing-habit-report-week-string (db week &optional plot-file)
   "Return an `org-mode' report of planned versus actual effort for WEEK from DB.
 When PLOT-FILE is non-nil, append a section with an Org Babel python source
@@ -185,115 +278,32 @@ figure."
                        (writing-habit-compare--monday week)))
          (planned-total (apply #'+ (mapcar (lambda (r) (cdr (assoc "planned_min" r))) proj)))
          (actual-total (apply #'+ (mapcar (lambda (r) (cdr (assoc "actual_min" r))) proj)))
-         (out '()))
-    (push (format "#+TITLE: Writing week beginning %s" week-start) out)
-    (push "#+LaTeX_HEADER: \\usepackage[margin=0.5in]{geometry}" out)
-    (push "#+LaTeX_HEADER: \\usepackage{booktabs}" out)
-    (push "" out)
-    (push (format "Planned %d min, actual %d min, overall adherence %s."
-                  planned-total actual-total
-                  (writing-habit-util-ratio actual-total planned-total))
-          out)
-    (when proj
-      (push "" out)
-      (push "* By project" out)
-      (push "#+CAPTION: Planned versus actual minutes and adherence per project." out)
-      (push "#+ATTR_LATEX: :booktabs t" out)
-      (push (writing-habit-report--table
-             '("Code" "Description" "Planned" "Actual" "Diff" "Adherence")
-             (mapcar (lambda (r)
-                       (list (cdr (assoc "code" r))
-                             (or (cdr (assoc "description" r)) "")
-                             (writing-habit-report--num r "planned_min")
-                             (writing-habit-report--num r "actual_min")
-                             (writing-habit-report--num r "diff_min")
-                             (writing-habit-report--fmt (cdr (assoc "adherence" r)))))
-                     proj))
-            out))
-    (let ((cat (writing-habit-compare-week-category db week)))
-      (when cat
-        (push "" out)
-        (push "* By activity" out)
-        (push "#+CAPTION: Planned versus actual minutes per activity, the Rule 2 balance." out)
-        (push "#+ATTR_LATEX: :booktabs t" out)
-        (push (writing-habit-report--table
-               '("Activity" "Planned" "Actual")
-               (mapcar (lambda (r)
-                         (list (cdr (assoc "category" r))
-                               (writing-habit-report--num r "planned_min")
-                               (writing-habit-report--num r "actual_min")))
-                       cat))
-              out)))
-    (let* ((bar (writing-habit-compare-week-barbell db week))
-           (prospect (writing-habit-compare-week-prospecting db week))
-           (prospect-min (apply #'+ (mapcar (lambda (r) (cdr (assoc "actual_min" r)))
-                                            prospect))))
-      (when bar
-        (cl-flet ((sum-for (risk field)
-                    (apply #'+ (mapcar (lambda (r) (cdr (assoc field r)))
-                                       (seq-filter
-                                        (lambda (r) (equal (cdr (assoc "risk_class" r)) risk))
-                                        bar)))))
-          (let ((p-plan (+ (sum-for "safe" "planned_min") (sum-for "speculative" "planned_min")))
-                (p-act (+ (sum-for "safe" "actual_min") (sum-for "speculative" "actual_min")))
-                (spec-plan (sum-for "speculative" "planned_min"))
-                (spec-act (sum-for "speculative" "actual_min")))
-            (push "" out)
-            (push "* By barbell class" out)
-            (push "#+CAPTION: Planned versus actual minutes per risk class, the Rule 6 drift." out)
-            (push "#+ATTR_LATEX: :booktabs t" out)
-            (push (writing-habit-report--table
-                   '("Risk class" "Planned" "Actual")
-                   (mapcar (lambda (r)
-                             (list (or (cdr (assoc "risk_class" r)) "untagged")
-                                   (writing-habit-report--num r "planned_min")
-                                   (writing-habit-report--num r "actual_min")))
-                           bar))
-                  out)
-            (push (format "Speculative share: planned %s, actual %s."
-                          (writing-habit-report--pct spec-plan p-plan)
-                          (writing-habit-report--pct spec-act p-act))
-                  out)
-            (when (> prospect-min 0)
-              (push (format (concat "Counting %d minutes of risky prospecting with the"
-                                    " speculative work, the risky share of actual time is %s.")
-                            prospect-min
-                            (writing-habit-report--pct (+ spec-act prospect-min)
-                                                       (+ p-act prospect-min)))
-                    out)))))
-      (when prospect
-        (push "" out)
-        (push "* Risky prospecting" out)
-        (push (concat "#+CAPTION: Tracked work on projects on neither the week's legend nor"
-                      " the semester lists. It is left out of planned versus actual above.")
-              out)
-        (push "#+ATTR_LATEX: :booktabs t" out)
-        (push (writing-habit-report--table
-               '("Project" "Sessions" "Minutes" "Weeks so far")
-               (mapcar (lambda (r)
-                         (let ((d (cdr (assoc "description" r))))
-                           (list (if (and d (not (equal d ""))) d (cdr (assoc "code" r)))
-                                 (writing-habit-report--num r "sessions")
-                                 (writing-habit-report--num r "actual_min")
-                                 (writing-habit-report--num r "weeks_so_far"))))
-                       prospect))
-              out)
-        (push (format (concat "%d minutes, %s of the week's tracked writing. Prospecting"
-                              " like this has a high risk of being abandoned for lack of"
-                              " time. Add a project worth keeping to a semester list and"
-                              " give it a block, or let it go.")
-                      prospect-min
-                      (writing-habit-report--pct prospect-min (+ actual-total prospect-min)))
-              out)))
-    (push "" out)
-    (push (format "* Current streak of consecutive writing days: %d"
-                  (writing-habit-compare-current-streak db))
-          out)
-    (when (and plot-file proj)
-      (push "" out)
-      (push "* Plot" out)
-      (push (writing-habit-report--plot-src-block proj week plot-file) out))
-    (concat (mapconcat #'identity (nreverse out) "\n") "\n")))
+         (cat (writing-habit-compare-week-category db week))
+         (bar (writing-habit-compare-week-barbell db week))
+         (prospect (writing-habit-compare-week-prospecting db week))
+         (prospect-min (apply #'+ (mapcar (lambda (r) (cdr (assoc "actual_min" r)))
+                                          prospect)))
+         (lines
+          (append
+           (list (format "#+TITLE: Writing week beginning %s" week-start)
+                 "#+LaTeX_HEADER: \\usepackage[margin=0.5in]{geometry}"
+                 "#+LaTeX_HEADER: \\usepackage{booktabs}"
+                 ""
+                 (format "Planned %d min, actual %d min, overall adherence %s."
+                         planned-total actual-total
+                         (writing-habit-util-ratio actual-total planned-total)))
+           (writing-habit-report--project-section proj)
+           (writing-habit-report--activity-section cat)
+           (writing-habit-report--barbell-section bar prospect-min)
+           (writing-habit-report--prospecting-section prospect prospect-min actual-total)
+           (list ""
+                 (format "* Current streak of consecutive writing days: %d"
+                         (writing-habit-compare-current-streak db)))
+           (when (and plot-file proj)
+             (list ""
+                   "* Plot"
+                   (writing-habit-report--plot-src-block proj week plot-file))))))
+    (concat (mapconcat #'identity lines "\n") "\n")))
 
 ;;;###autoload
 (defun writing-habit-report-week (db-file week &optional plot-file)
