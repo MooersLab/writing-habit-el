@@ -824,6 +824,89 @@ KIND is repeated, low, or same_step, and TASK the work to break down."
       (string< day (car before))
       (and (string= day (car before)) (string< start (cdr before)))))
 
+(defun writing-habit-helpers--stuck-blocks (db code before today)
+  "Return the blocks of project CODE in DB with their objectives, oldest first.
+Each is ((DAY . START) (TEXT . DONE)...).  Only blocks that start before
+BEFORE and on or before TODAY are read."
+  (let ((blocks '()))
+    (dolist (r (sqlite-select
+                db (concat "SELECT day, start_time, text, done FROM block_objective "
+                           "WHERE code = ? ORDER BY day, start_time, position, objective_id")
+                (list code)))
+      (let ((day (nth 0 r)) (start (nth 1 r)))
+        (when (and (writing-habit-helpers--before-p day start before)
+                   (or (null today) (not (string< today day))))
+          (let ((cell (assoc (cons day start) blocks)))
+            (if cell
+                (setcdr cell (append (cdr cell) (list (cons (nth 2 r) (nth 3 r)))))
+              (setq blocks (append blocks (list (list (cons day start)
+                                                      (cons (nth 2 r) (nth 3 r)))))))))))
+    blocks))
+
+(defun writing-habit-helpers--stuck-from-objectives (code project recent)
+  "Return the sign that the objectives of the RECENT blocks show, or nil.
+The sign is an objective left unmet twice or a low share of objectives
+met.  CODE and PROJECT name the project."
+  (when recent
+    (let ((unmet '()))
+      (dolist (b recent)
+        (dolist (o (cdr b))
+          (when (zerop (cdr o))
+            (let* ((key (writing-habit-helpers-stuck-normalize (car o)))
+                   (cell (assoc key unmet)))
+              (if cell
+                  (setcdr cell (append (cdr cell) (list (car o))))
+                (setq unmet (append unmet (list (list key (car o))))))))))
+      (let ((repeated (mapcar (lambda (u) (cons (length (cdr u)) (car (last (cdr u)))))
+                              (seq-filter (lambda (u) (>= (length (cdr u)) 2)) unmet))))
+        (if repeated
+            (let ((top (car (sort repeated
+                                  (lambda (a b) (or (> (car a) (car b))
+                                                    (and (= (car a) (car b))
+                                                         (string< (cdr b) (cdr a)))))))))
+              (writing-habit-helpers-stuck-create
+               :code code :project project :kind "repeated"
+               :task (cdr top) :blocks (length recent) :times (car top)))
+          (let ((committed (apply #'+ (mapcar (lambda (b) (length (cdr b))) recent)))
+                (met (apply #'+ (mapcar (lambda (b) (apply #'+ (mapcar #'cdr (cdr b))))
+                                        recent))))
+            (when (and (>= (length recent) writing-habit-helpers-stuck-recent)
+                       (<= met (* writing-habit-helpers-stuck-low-share committed)))
+              (let ((last-unmet
+                     (or (cl-loop for b in (reverse recent)
+                                  thereis (car (seq-find (lambda (o) (zerop (cdr o)))
+                                                         (cdr b))))
+                         (car (cadr (car (last recent)))))))
+                (writing-habit-helpers-stuck-create
+                 :code code :project project :kind "low"
+                 :task last-unmet :blocks (length recent)
+                 :met met :committed committed)))))))))
+
+(defun writing-habit-helpers--stuck-from-steps (db code project before today blocks)
+  "Return the sign that the last two reviews of CODE in DB name one next step.
+PROJECT names the project, BEFORE and TODAY bound the reviews read, and
+BLOCKS is the count of recent blocks to report."
+  (when (writing-habit-util-table-p db "session_review")
+    (let ((steps (seq-filter
+                  (lambda (r) (and (writing-habit-helpers--before-p
+                                    (nth 0 r) (nth 1 r) before)
+                                   (or (null today)
+                                       (not (string< today (nth 0 r))))))
+                  (sqlite-select
+                   db (concat "SELECT day, start_time, next_step FROM session_review "
+                              "WHERE code = ? AND next_step IS NOT NULL "
+                              "AND TRIM(next_step) != '' ORDER BY day, start_time")
+                   (list code)))))
+      (when (and (>= (length steps) 2)
+                 (string= (writing-habit-helpers-stuck-normalize
+                           (nth 2 (car (last steps))))
+                          (writing-habit-helpers-stuck-normalize
+                           (nth 2 (car (last steps 2))))))
+        (writing-habit-helpers-stuck-create
+         :code code :project project :kind "same_step"
+         :task (string-trim (nth 2 (car (last steps))))
+         :blocks blocks :times 2)))))
+
 (defun writing-habit-helpers-stuck-check (db code &optional before today)
   "Return the first sign in DB that project CODE is stuck, or nil.
 Only blocks that start before BEFORE, a (DAY . START) pair, and on or
@@ -832,76 +915,11 @@ before TODAY are read, so a block does not judge itself."
     (let* ((row (car (sqlite-select db "SELECT description FROM project WHERE code = ?"
                                     (list code))))
            (project (or (car row) ""))
-           (blocks '()))
-      (dolist (r (sqlite-select
-                  db (concat "SELECT day, start_time, text, done FROM block_objective "
-                             "WHERE code = ? ORDER BY day, start_time, position, objective_id")
-                  (list code)))
-        (let ((day (nth 0 r)) (start (nth 1 r)))
-          (when (and (writing-habit-helpers--before-p day start before)
-                     (or (null today) (not (string< today day))))
-            (let ((cell (assoc (cons day start) blocks)))
-              (if cell
-                  (setcdr cell (append (cdr cell) (list (cons (nth 2 r) (nth 3 r)))))
-                (setq blocks (append blocks (list (list (cons day start)
-                                                        (cons (nth 2 r) (nth 3 r)))))))))))
-      (let* ((recent (last blocks writing-habit-helpers-stuck-recent))
-             (found nil))
-        (when recent
-          (let ((unmet '()))
-            (dolist (b recent)
-              (dolist (o (cdr b))
-                (when (zerop (cdr o))
-                  (let* ((key (writing-habit-helpers-stuck-normalize (car o)))
-                         (cell (assoc key unmet)))
-                    (if cell
-                        (setcdr cell (append (cdr cell) (list (car o))))
-                      (setq unmet (append unmet (list (list key (car o))))))))))
-            (let ((repeated (mapcar (lambda (u) (cons (length (cdr u)) (car (last (cdr u)))))
-                                    (seq-filter (lambda (u) (>= (length (cdr u)) 2)) unmet))))
-              (if repeated
-                  (let ((top (car (sort repeated
-                                        (lambda (a b) (or (> (car a) (car b))
-                                                          (and (= (car a) (car b))
-                                                               (string< (cdr b) (cdr a)))))))))
-                    (setq found (writing-habit-helpers-stuck-create
-                                 :code code :project project :kind "repeated"
-                                 :task (cdr top) :blocks (length recent) :times (car top))))
-                (let ((committed (apply #'+ (mapcar (lambda (b) (length (cdr b))) recent)))
-                      (met (apply #'+ (mapcar (lambda (b) (apply #'+ (mapcar #'cdr (cdr b))))
-                                              recent))))
-                  (when (and (>= (length recent) writing-habit-helpers-stuck-recent)
-                             (<= met (* writing-habit-helpers-stuck-low-share committed)))
-                    (let ((last-unmet
-                           (or (cl-loop for b in (reverse recent)
-                                        thereis (car (seq-find (lambda (o) (zerop (cdr o)))
-                                                               (cdr b))))
-                               (car (cadr (car (last recent)))))))
-                      (setq found (writing-habit-helpers-stuck-create
-                                   :code code :project project :kind "low"
-                                   :task last-unmet :blocks (length recent)
-                                   :met met :committed committed)))))))))
-        (or found
-            (when (writing-habit-util-table-p db "session_review")
-              (let ((steps (seq-filter
-                            (lambda (r) (and (writing-habit-helpers--before-p
-                                              (nth 0 r) (nth 1 r) before)
-                                             (or (null today)
-                                                 (not (string< today (nth 0 r))))))
-                            (sqlite-select
-                             db (concat "SELECT day, start_time, next_step FROM session_review "
-                                        "WHERE code = ? AND next_step IS NOT NULL "
-                                        "AND TRIM(next_step) != '' ORDER BY day, start_time")
-                             (list code)))))
-                (when (and (>= (length steps) 2)
-                           (string= (writing-habit-helpers-stuck-normalize
-                                     (nth 2 (car (last steps))))
-                                    (writing-habit-helpers-stuck-normalize
-                                     (nth 2 (car (last steps 2))))))
-                  (writing-habit-helpers-stuck-create
-                   :code code :project project :kind "same_step"
-                   :task (string-trim (nth 2 (car (last steps))))
-                   :blocks (length recent) :times 2)))))))))
+           (recent (last (writing-habit-helpers--stuck-blocks db code before today)
+                         writing-habit-helpers-stuck-recent)))
+      (or (writing-habit-helpers--stuck-from-objectives code project recent)
+          (writing-habit-helpers--stuck-from-steps
+           db code project before today (length recent))))))
 
 (defun writing-habit-helpers-stuck-find (db codes &optional today)
   "Return the stuck projects in DB among CODES, in the order given.
