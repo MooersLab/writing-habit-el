@@ -143,6 +143,165 @@ for an option in `writing-habit--flags', which takes no value."
   (or (writing-habit--opt opts name)
       (error "Missing required option --%s" name)))
 
+(defun writing-habit--run-name (pos opts)
+  "Run the name command on POS and OPTS."
+  (let ((code (nth 1 pos)))
+    (unless code (error "Usage: name CODE [--table FILE]"))
+    (writing-habit-name-report-string code (writing-habit--opt opts "table"))))
+
+(defun writing-habit--run-initdb (opts)
+  "Run the initdb command on OPTS."
+  (let* ((dbf (writing-habit--req opts "db"))
+         (db (writing-habit-db-connect dbf)))
+    (unwind-protect (progn (writing-habit-db-init db) (format "Initialized %s" dbf))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-plan (pos opts)
+  "Run the plan command on POS and OPTS."
+  (unless (equal (nth 1 pos) "import")
+    (error "Usage: plan import PATH --week WEEK --db DB"))
+  (let ((path (nth 2 pos))
+        (week (writing-habit--req opts "week"))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unless path (error "Usage: plan import PATH --week WEEK --db DB"))
+    (unwind-protect
+        (format "Imported %d planned blocks from %s"
+                (writing-habit-plan-import db path week) path)
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-track-import (pos opts)
+  "Run track import on POS and OPTS."
+  (let ((path (nth 2 pos))
+        (fmt (or (writing-habit--opt opts "format") "csv"))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unless path (error "Usage: track import PATH [--format csv|ics] --db DB"))
+    (unwind-protect
+        (format "Imported %d sessions from %s"
+                (pcase fmt
+                  ("csv" (writing-habit-track-import-csv db path))
+                  ("ics" (writing-habit-track-import-ics db path))
+                  (_ (error "Unknown format %s, use csv or ics" fmt)))
+                path)
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-track-add (opts)
+  "Run track add on OPTS."
+  (let ((db (writing-habit-db-connect (writing-habit--req opts "db")))
+        (min (writing-habit--opt opts "minutes")))
+    (unwind-protect
+        (format "Added session %s"
+                (writing-habit-track-add
+                 db
+                 :day (writing-habit--req opts "day")
+                 :project (writing-habit--req opts "project")
+                 :minutes (and min (string-to-number min))
+                 :category (writing-habit--opt opts "category")
+                 :start (writing-habit--opt opts "start")
+                 :end (writing-habit--opt opts "end")
+                 :note (writing-habit--opt opts "note")))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-track-sync (pos opts)
+  "Run track sync on POS and OPTS."
+  (let ((source (nth 2 pos))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unless source
+      (error "Usage: track sync MYTIME.DB --db DB [--since DAY] [--until DAY] %s"
+             (concat "[--scope semester|legend|all] [--table FILE]"
+                     " [--prospect-range RANGES|none] [--dry-run]")))
+    (unwind-protect
+        (let* ((since (or (writing-habit--opt opts "since")
+                          (writing-habit-track-default-since db)))
+               (until (writing-habit--opt opts "until"))
+               (dry (writing-habit--opt opts "dry-run"))
+               (ranges (writing-habit--opt opts "prospect-range"))
+               (report (writing-habit-track-sync-mytime
+                        db source :since since :until until
+                        :scope (or (writing-habit--opt opts "scope") "semester")
+                        :table (writing-habit--opt opts "table")
+                        :dry-run dry
+                        :prospect-ranges
+                        (cond ((not (stringp ranges))
+                               writing-habit-track-prospect-ranges)
+                              ((member (downcase (string-trim ranges))
+                                       '("" "none" "off"))
+                               "")
+                              (t ranges)))))
+          (writing-habit-track-sync-report-string report source since until dry))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-compare (opts)
+  "Run the compare command on OPTS."
+  (let* ((week (writing-habit--req opts "week"))
+         (plot (writing-habit--opt opts "plot"))
+         (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unwind-protect
+        (let ((out (writing-habit-report-week-string db week plot)))
+          (if plot
+              (progn (writing-habit-report-write-plot db week plot)
+                     (concat out (format "\n# Wrote plot to %s\n" plot)))
+            out))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-dashboard (opts)
+  "Run the dashboard command on OPTS."
+  (let ((week (writing-habit--req opts "week"))
+        (out (writing-habit--req opts "out"))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unwind-protect
+        (progn (writing-habit-dashboard-write db week out)
+               (format "Wrote dashboard to %s" out))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-history (opts)
+  "Run the history command on OPTS."
+  (let ((start (writing-habit--opt opts "from"))
+        (end (writing-habit--opt opts "to"))
+        (plot (writing-habit--opt opts "plot"))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unwind-protect
+        (let ((out (writing-habit-history-string db start end)))
+          (if plot
+              (progn (writing-habit-history-write-plots db plot start end)
+                     (concat out (format "\n\nWrote plots to %s" plot)))
+            out))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-seasons (opts)
+  "Run the seasons command on OPTS."
+  (let ((out (writing-habit--req opts "out"))
+        (db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unwind-protect
+        (progn (writing-habit-seasons-write db out)
+               (format "Wrote seasons dashboard to %s" out))
+      (writing-habit-db-close db))))
+
+(defun writing-habit--run-context (pos opts)
+  "Run the context command on POS and OPTS."
+  (let ((db (writing-habit-db-connect (writing-habit--req opts "db"))))
+    (unwind-protect
+        (pcase (nth 1 pos)
+          ("set"
+           (writing-habit-context-set
+            db (writing-habit--req opts "week") (writing-habit--req opts "tag")
+            (writing-habit--opt opts "note"))
+           (format "Tagged the week of %s with %s"
+                   (writing-habit--req opts "week") (writing-habit--req opts "tag")))
+          ("clear"
+           (format "Cleared %d tag(s) from the week of %s"
+                   (writing-habit-context-clear
+                    db (writing-habit--req opts "week") (writing-habit--opt opts "tag"))
+                   (writing-habit--req opts "week")))
+          ("list"
+           (mapconcat
+            (lambda (r)
+              (format "%s  %s%s" (nth 0 r) (nth 1 r)
+                      (if (nth 2 r) (concat "  " (nth 2 r)) "")))
+            (writing-habit-context-list db (writing-habit--opt opts "week"))
+            "\n"))
+          (_ (error "Usage: context set|clear|list ...")))
+      (writing-habit-db-close db))))
+
 (defun writing-habit--dispatch (args)
   "Run the command described by ARGS and return its output string.
 Signal an error on a usage problem.  This is the shared core of the batch
@@ -152,146 +311,20 @@ entry point, factored out so it can be tested directly."
          (opts (cdr parsed))
          (cmd (car pos)))
     (pcase cmd
-      ("name"
-       (let ((code (nth 1 pos)))
-         (unless code (error "Usage: name CODE [--table FILE]"))
-         (writing-habit-name-report-string code (writing-habit--opt opts "table"))))
-      ("initdb"
-       (let* ((dbf (writing-habit--req opts "db"))
-              (db (writing-habit-db-connect dbf)))
-         (unwind-protect (progn (writing-habit-db-init db) (format "Initialized %s" dbf))
-           (writing-habit-db-close db))))
-      ("plan"
-       (unless (equal (nth 1 pos) "import")
-         (error "Usage: plan import PATH --week WEEK --db DB"))
-       (let ((path (nth 2 pos))
-             (week (writing-habit--req opts "week"))
-             (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unless path (error "Usage: plan import PATH --week WEEK --db DB"))
-         (unwind-protect
-             (format "Imported %d planned blocks from %s"
-                     (writing-habit-plan-import db path week) path)
-           (writing-habit-db-close db))))
+      ("name" (writing-habit--run-name pos opts))
+      ("initdb" (writing-habit--run-initdb opts))
+      ("plan" (writing-habit--run-plan pos opts))
       ("track"
        (pcase (nth 1 pos)
-         ("import"
-          (let ((path (nth 2 pos))
-                (fmt (or (writing-habit--opt opts "format") "csv"))
-                (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-            (unless path (error "Usage: track import PATH [--format csv|ics] --db DB"))
-            (unwind-protect
-                (format "Imported %d sessions from %s"
-                        (pcase fmt
-                          ("csv" (writing-habit-track-import-csv db path))
-                          ("ics" (writing-habit-track-import-ics db path))
-                          (_ (error "Unknown format %s, use csv or ics" fmt)))
-                        path)
-              (writing-habit-db-close db))))
-         ("add"
-          (let ((db (writing-habit-db-connect (writing-habit--req opts "db")))
-                (min (writing-habit--opt opts "minutes")))
-            (unwind-protect
-                (format "Added session %s"
-                        (writing-habit-track-add
-                         db
-                         :day (writing-habit--req opts "day")
-                         :project (writing-habit--req opts "project")
-                         :minutes (and min (string-to-number min))
-                         :category (writing-habit--opt opts "category")
-                         :start (writing-habit--opt opts "start")
-                         :end (writing-habit--opt opts "end")
-                         :note (writing-habit--opt opts "note")))
-              (writing-habit-db-close db))))
-         ("sync"
-          (let ((source (nth 2 pos))
-                (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-            (unless source
-              (error "Usage: track sync MYTIME.DB --db DB [--since DAY] [--until DAY] %s"
-                     (concat "[--scope semester|legend|all] [--table FILE]"
-                             " [--prospect-range RANGES|none] [--dry-run]")))
-            (unwind-protect
-                (let* ((since (or (writing-habit--opt opts "since")
-                                  (writing-habit-track-default-since db)))
-                       (until (writing-habit--opt opts "until"))
-                       (dry (writing-habit--opt opts "dry-run"))
-                       (ranges (writing-habit--opt opts "prospect-range"))
-                       (report (writing-habit-track-sync-mytime
-                                db source :since since :until until
-                                :scope (or (writing-habit--opt opts "scope") "semester")
-                                :table (writing-habit--opt opts "table")
-                                :dry-run dry
-                                :prospect-ranges
-                                (cond ((not (stringp ranges))
-                                       writing-habit-track-prospect-ranges)
-                                      ((member (downcase (string-trim ranges))
-                                               '("" "none" "off"))
-                                       "")
-                                      (t ranges)))))
-                  (writing-habit-track-sync-report-string report source since until dry))
-              (writing-habit-db-close db))))
+         ("import" (writing-habit--run-track-import pos opts))
+         ("add" (writing-habit--run-track-add opts))
+         ("sync" (writing-habit--run-track-sync pos opts))
          (_ (error "Usage: track import|add|sync ..."))))
-      ("compare"
-       (let* ((week (writing-habit--req opts "week"))
-              (plot (writing-habit--opt opts "plot"))
-              (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unwind-protect
-             (let ((out (writing-habit-report-week-string db week plot)))
-               (if plot
-                   (progn (writing-habit-report-write-plot db week plot)
-                          (concat out (format "\n# Wrote plot to %s\n" plot)))
-                 out))
-           (writing-habit-db-close db))))
-      ("dashboard"
-       (let ((week (writing-habit--req opts "week"))
-             (out (writing-habit--req opts "out"))
-             (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unwind-protect
-             (progn (writing-habit-dashboard-write db week out)
-                    (format "Wrote dashboard to %s" out))
-           (writing-habit-db-close db))))
-      ("history"
-       (let ((start (writing-habit--opt opts "from"))
-             (end (writing-habit--opt opts "to"))
-             (plot (writing-habit--opt opts "plot"))
-             (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unwind-protect
-             (let ((out (writing-habit-history-string db start end)))
-               (if plot
-                   (progn (writing-habit-history-write-plots db plot start end)
-                          (concat out (format "\n\nWrote plots to %s" plot)))
-                 out))
-           (writing-habit-db-close db))))
-      ("seasons"
-       (let ((out (writing-habit--req opts "out"))
-             (db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unwind-protect
-             (progn (writing-habit-seasons-write db out)
-                    (format "Wrote seasons dashboard to %s" out))
-           (writing-habit-db-close db))))
-      ("context"
-       (let ((db (writing-habit-db-connect (writing-habit--req opts "db"))))
-         (unwind-protect
-             (pcase (nth 1 pos)
-               ("set"
-                (writing-habit-context-set
-                 db (writing-habit--req opts "week") (writing-habit--req opts "tag")
-                 (writing-habit--opt opts "note"))
-                (format "Tagged the week of %s with %s"
-                        (writing-habit--req opts "week") (writing-habit--req opts "tag")))
-               ("clear"
-                (format "Cleared %d tag(s) from the week of %s"
-                        (writing-habit-context-clear
-                         db (writing-habit--req opts "week") (writing-habit--opt opts "tag"))
-                        (writing-habit--req opts "week")))
-               ("list"
-                (mapconcat
-                 (lambda (r)
-                   (format "%s  %s%s" (nth 0 r) (nth 1 r)
-                           (if (nth 2 r) (concat "  " (nth 2 r)) "")))
-                 (writing-habit-context-list db (writing-habit--opt opts "week"))
-                 "\n"))
-               (_ (error "Usage: context set|clear|list ...")))
-           (writing-habit-db-close db))))
+      ("compare" (writing-habit--run-compare opts))
+      ("dashboard" (writing-habit--run-dashboard opts))
+      ("history" (writing-habit--run-history opts))
+      ("seasons" (writing-habit--run-seasons opts))
+      ("context" (writing-habit--run-context pos opts))
       (_ (error (concat "Unknown command %S; use initdb, plan, track, compare, "
                       "dashboard, history, seasons, context, or name")
                (or cmd ""))))))
