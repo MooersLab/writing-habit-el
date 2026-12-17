@@ -18,15 +18,27 @@ The three stages share one SQLite database defined in `schema.sql`, the single c
 
 Because the schema is the contract, this package writes the same database the Python package does, so either tool can read what the other recorded.
 
+![The plan, track, and compare stages read and write one shared SQLite database](assets/images/architecture.png)
+
 ## Screenshots
 
 The weekly HTML dashboard, with a light and a dark theme:
 
-![Dashboard](assets/images/dashboard-light.png)
+![The weekly dashboard in the light theme](assets/images/dashboard-light.png)
+
+![The weekly dashboard in the dark theme](assets/images/dashboard-dark.png)
+
+The weekly report from the compare stage, an Org document shown here after export to PDF:
+
+![The weekly report: planned versus actual minutes per project, per activity, and per risk class, and the current streak](assets/images/report.png)
 
 The optional planned-versus-actual chart from the compare stage:
 
 ![Planned versus actual](assets/images/plot.png)
+
+The history of adherence across weeks, here over twelve weeks of made-up sessions:
+
+![Five panels of weekly adherence: overall, the mean per project, and the generative, editing, and support activities](assets/images/history.png)
 
 ## Why an Emacs version
 
@@ -95,6 +107,8 @@ To enable `plan import`, also install `writing-schedule.el` and make sure it is 
 ## Quick start
 
 Open the menu with `M-x writing-habit` and work down it, or run the commands directly.
+
+![The weekly loop: seed the database once, import the plan, track sessions through the week, and compare at the end](assets/images/workflow-loop.png)
 
 1. Create a database. `M-x writing-habit-initdb` prompts for a file name and seeds the schema.
 2. Import a weekly plan. `M-x writing-habit-plan-import-file` reads a filled `writing-schedule` table for a week.
@@ -261,6 +275,8 @@ Inside a table cell, `:safe:` is literal text, because org reads `:tag:` syntax 
 You can name a weekly table with a compact code that encodes the whole week, for example `4gAAeAsA-gWW.org`. 
 Lowercase letters are activities (`g` generative, `e` editing, `s` support), uppercase letters and single digits are projects (one character is one block), and a digit before the first activity letter of a group is the count of consecutive days. A hyphen separates day groups, and `o` is an open day. 
 The full specification is in `docs/table-file-naming-rules.org`.
+
+![The schedule code 4gAAeAsA-gWW decoded into a week of writing blocks](assets/images/schedule-code.png)
 
 ```
 M-x writing-habit-name RET 4gAAeAsA-gWW RET
