@@ -84,7 +84,6 @@
 (declare-function eww-open-file "eww" (file))
 (defvar writing-schedule-overlap-action)
 (defvar writing-schedule-use-todo)
-(defvar writing-schedule-directory)
 (defvar writing-habit-track-mytime-db)
 
 (defgroup writing-habit-dispatch nil

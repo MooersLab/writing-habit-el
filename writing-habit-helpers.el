@@ -76,12 +76,6 @@ With nil, triage takes the day sixteen weeks from today."
 
 ;;;; Small shared helpers
 
-(defun writing-habit-helpers--fmt-number (value)
-  "Return VALUE as Python prints a number, an integer without a decimal."
-  (if (and (floatp value) (= value (ftruncate value)))
-      (format "%d" (truncate value))
-    (format "%s" value)))
-
 (defun writing-habit-helpers--abs (iso)
   "Return the absolute day number of the ISO date ISO."
   (calendar-absolute-from-gregorian
@@ -107,14 +101,6 @@ With nil, triage takes the day sixteen weeks from today."
   "Return non-nil when DB has a table called NAME."
   (sqlite-select db "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
                  (list name)))
-
-(defun writing-habit-helpers--series (items)
-  "Join ITEMS as an English series."
-  (cond ((null items) "")
-        ((null (cdr items)) (car items))
-        (t (concat (string-join (butlast items) ", ")
-                   (if (cddr items) ", and " " and ")
-                   (car (last items))))))
 
 ;;;; Quick capture
 
