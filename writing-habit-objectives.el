@@ -397,6 +397,51 @@ where an objective came from when the coach or the grasscatcher wrote it."
              (writing-habit-objectives-block-start block))))))
 
 ;;;###autoload
+(defun writing-habit-objectives--suggest-facts (db block task stuck)
+  "Return the facts the model sees about TASK for BLOCK, read from DB.
+STUCK is the sign that the project is stuck, or nil.  Its sentence is
+added only when TASK is the stuck task."
+  (let ((hint (and stuck
+                   (string= (writing-habit-helpers-stuck-normalize task)
+                            (writing-habit-helpers-stuck-normalize
+                             (writing-habit-helpers-stuck-task stuck)))
+                   (writing-habit-helpers-stuck-sentence stuck))))
+    (writing-habit-objectives-facts
+     task (or (writing-habit-objectives-block-name block)
+              (writing-habit-objectives-block-code block))
+     (or (writing-habit-objectives-block-minutes block) 0)
+     (writing-habit-objectives-block-due block)
+     (writing-habit-objectives-block-waiting block)
+     (writing-habit-objectives-last-next-step
+      db (writing-habit-objectives-block-code block)
+      (writing-habit-objectives-block-day block)
+      (writing-habit-objectives-block-start block))
+     hint)))
+
+(defun writing-habit-objectives--suggest-accept (db block items if-then lines source log-id)
+  "Offer LINES and save to DB the ITEMS accepted for BLOCK.
+LINES are ITEMS and, last, the IF-THEN plan when there is one.  SOURCE
+names the model, and LOG-ID is the row of the AI log to mark.  Return
+\(ADDED . KEPT-PLAN), the count saved and the plan when it was accepted."
+  (let ((added 0) (kept-plan nil))
+    (dolist (index (funcall writing-habit-coach-chooser "Suggested objectives"
+                            (concat "Accept the objectives to keep. You can reword them later.\n"
+                                    "Source: " source)
+                            lines))
+      (if (< index (length items))
+          (progn (writing-habit-objectives-add
+                  db (writing-habit-objectives-block-day block)
+                  (writing-habit-objectives-block-start block)
+                  (writing-habit-objectives-block-code block)
+                  (nth index items) "ai")
+                 (setq added (1+ added)))
+        (setq kept-plan if-then)))
+    (writing-habit-coach-mark-accepted db log-id (> added 0))
+    (when kept-plan (kill-new kept-plan))
+    (message "Added %d objective%s%s" added (if (= added 1) "" "s")
+             (if kept-plan "; the if-then plan is on the kill ring" ""))
+    (cons added kept-plan)))
+
 (defun writing-habit-objectives-suggest (&optional block db-path task)
   "Have the local model draft one to three objectives for BLOCK.
 BLOCK defaults to the block at point and DB-PATH to the last habit
@@ -418,22 +463,7 @@ Nothing is asked in an AI-off week."
                                     (and stuck (writing-habit-helpers-stuck-task stuck)))))
              (_ (when (string-empty-p (string-trim task))
                   (user-error "Type the task first, such as work on the R01")))
-             (hint (and stuck
-                        (string= (writing-habit-helpers-stuck-normalize task)
-                                 (writing-habit-helpers-stuck-normalize
-                                  (writing-habit-helpers-stuck-task stuck)))
-                        (writing-habit-helpers-stuck-sentence stuck)))
-             (facts (writing-habit-objectives-facts
-                     task (or (writing-habit-objectives-block-name block)
-                              (writing-habit-objectives-block-code block))
-                     (or (writing-habit-objectives-block-minutes block) 0)
-                     (writing-habit-objectives-block-due block)
-                     (writing-habit-objectives-block-waiting block)
-                     (writing-habit-objectives-last-next-step
-                      db (writing-habit-objectives-block-code block)
-                      (writing-habit-objectives-block-day block)
-                      (writing-habit-objectives-block-start block))
-                     hint))
+             (facts (writing-habit-objectives--suggest-facts db block task stuck))
              (source (format "%s at %s" writing-habit-coach-model writing-habit-coach-url))
              (parsed (condition-case err
                          (writing-habit-objectives-parse
@@ -450,26 +480,13 @@ Nothing is asked in an AI-off week."
                         db "objectives" source facts
                         (if items (string-join lines "\n") writing-habit-objectives-plain-advice)
                         (writing-habit-objectives-block-week-start block))))
-             (added 0)
-             (kept-plan nil))
-        (if (null items)
-            (message "%s (%s)" writing-habit-objectives-plain-advice source)
-          (dolist (index (funcall writing-habit-coach-chooser "Suggested objectives"
-                                  (concat "Accept the objectives to keep. You can reword them later.\n"
-                                          "Source: " source)
-                                  lines))
-            (if (< index (length items))
-                (progn (writing-habit-objectives-add
-                        db (writing-habit-objectives-block-day block)
-                        (writing-habit-objectives-block-start block)
-                        (writing-habit-objectives-block-code block)
-                        (nth index items) "ai")
-                       (setq added (1+ added)))
-              (setq kept-plan if-then)))
-          (writing-habit-coach-mark-accepted db log-id (> added 0))
-          (when kept-plan (kill-new kept-plan))
-          (message "Added %d objective%s%s" added (if (= added 1) "" "s")
-                   (if kept-plan "; the if-then plan is on the kill ring" "")))
+             (accepted (if items
+                           (writing-habit-objectives--suggest-accept
+                            db block items if-then lines source log-id)
+                         (message "%s (%s)" writing-habit-objectives-plain-advice source)
+                         (cons 0 nil)))
+             (added (car accepted))
+             (kept-plan (cdr accepted)))
         (let ((buffer (writing-habit-objectives--buffer block db-path)))
           (when kept-plan
             (with-current-buffer buffer
