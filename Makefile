@@ -14,7 +14,8 @@
 EMACS ?= emacs
 WRITING_SCHEDULE_DIR ?= $(wildcard ../writing-schedule)
 
-MODULES = writing-habit-db.el \
+MODULES = writing-habit-util.el \
+          writing-habit-db.el \
           writing-habit-name.el \
           writing-habit-lists.el \
           writing-habit-columns.el \
@@ -43,7 +44,8 @@ MODULES = writing-habit-db.el \
           writing-habit-objectives.el \
           writing-habit.el
 
-TESTS = test/writing-habit-name-tests.el \
+TESTS = test/writing-habit-util-tests.el \
+        test/writing-habit-name-tests.el \
         test/writing-habit-lists-tests.el \
         test/writing-habit-columns-tests.el \
         test/writing-habit-db-tests.el \
