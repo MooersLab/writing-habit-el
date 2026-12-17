@@ -214,6 +214,31 @@ The soonest comes first."
                        (writing-habit-checks-project-name p)))
      (mapcar #'cdr (nreverse found)))))
 
+(defun writing-habit-checks--coverage-donor (ahead used due-codes deadlines left
+                                            blocks-left)
+  "Return the block among AHEAD that best gives its time to a project at risk.
+Support blocks and blocks of projects with a deadline are tried last, and
+the project with the most time left is tried first.  USED holds the
+\(ROW . COLUMN) of blocks already given.  A project in DUE-CODES gives
+none, and a project in DEADLINES keeps its last block.  LEFT and
+BLOCKS-LEFT map each code to its minutes and blocks still ahead."
+  (seq-find
+   (lambda (s)
+     (let ((c (writing-habit-checks-slot-code s))
+           (key (cons (writing-habit-checks-slot-row s)
+                      (writing-habit-checks-slot-column s))))
+       (not (or (member key used) (member c due-codes)
+                (and (cdr (assoc c deadlines)) (< (gethash c blocks-left 0) 2))))))
+   (writing-habit-checks--sort-by
+    (lambda (s)
+      (let ((c (writing-habit-checks-slot-code s)))
+        (list (equal (writing-habit-checks-slot-category s) "support")
+              (and (cdr (assoc c deadlines)) t)
+              (- (gethash c left 0))
+              (writing-habit-checks-slot-offset s)
+              (writing-habit-checks-slot-start s))))
+    ahead)))
+
 (defun writing-habit-checks-coverage-check (legend lists slots monday today &optional horizon)
   "Find the projects due soon with no block ahead, and propose a block for each.
 LEGEND, LISTS, and HORIZON are as for `writing-habit-checks-projects-due',
@@ -257,29 +282,19 @@ ISO date.  The rules follow deadlines.py."
                                       (writing-habit-checks-project-deadline project))
                                      now)
                        :planned spent :ahead still)))
-            (catch 'found
-              (dolist (s (writing-habit-checks--sort-by
-                          (lambda (s)
-                            (let ((c (writing-habit-checks-slot-code s)))
-                              (list (equal (writing-habit-checks-slot-category s) "support")
-                                    (and (cdr (assoc c deadlines)) t)
-                                    (- (gethash c left 0))
-                                    (writing-habit-checks-slot-offset s)
-                                    (writing-habit-checks-slot-start s))))
-                          ahead))
-                (let ((c (writing-habit-checks-slot-code s))
-                      (key (cons (writing-habit-checks-slot-row s)
-                                 (writing-habit-checks-slot-column s))))
-                  (unless (or (member key used) (member c due-codes)
-                              (and (cdr (assoc c deadlines)) (< (gethash c blocks-left 0) 2)))
-                    (push key used)
-                    (cl-decf (gethash c blocks-left 0))
-                    (cl-decf (gethash c left 0) (writing-habit-checks-slot-minutes s))
-                    (setf (writing-habit-checks-risk-donor risk) s
-                          (writing-habit-checks-risk-donor-name risk) (or (cdr (assoc c names)) c)
-                          (writing-habit-checks-risk-donor-deadline risk) (cdr (assoc c deadlines))
-                          (writing-habit-checks-risk-donor-keeps risk) (gethash c left 0))
-                    (throw 'found nil)))))
+            (let ((donor (writing-habit-checks--coverage-donor
+                          ahead used due-codes deadlines left blocks-left)))
+              (when donor
+                (let ((c (writing-habit-checks-slot-code donor)))
+                  (push (cons (writing-habit-checks-slot-row donor)
+                              (writing-habit-checks-slot-column donor))
+                        used)
+                  (cl-decf (gethash c blocks-left 0))
+                  (cl-decf (gethash c left 0) (writing-habit-checks-slot-minutes donor))
+                  (setf (writing-habit-checks-risk-donor risk) donor
+                        (writing-habit-checks-risk-donor-name risk) (or (cdr (assoc c names)) c)
+                        (writing-habit-checks-risk-donor-deadline risk) (cdr (assoc c deadlines))
+                        (writing-habit-checks-risk-donor-keeps risk) (gethash c left 0)))))
             (push risk risks)))))
     (writing-habit-checks-coverage-create :today today :horizon horizon
                                           :risks (nreverse risks) :covered (nreverse covered))))
