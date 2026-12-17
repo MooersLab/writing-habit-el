@@ -113,6 +113,10 @@ writing-habit   database: ~/habit.db
   S  Sheets        c  Compare       n  Seasons and names
 ```
 
+The menu at work: import the week's sessions from the Track form, then compare the plan with the week you had.
+
+![The command menu: the Track form imports a CSV, the log shows the shell lines, and the Compare form opens the weekly report](assets/images/menu.gif)
+
 ## Editing the weekly table
 
 An org file whose name is a schedule code, such as `4gAeA-gW.org`, opens in `writing-habit-table-mode`. 
@@ -122,12 +126,17 @@ Each filled cell is tinted by its activity.
 Clash cells turn red, and when the  point (i.e., the cursor) is in a block's Time column, every block whose range doesn't overlap it turns yellow. 
 A completed day cell shows the legend codes, and the echo area names the project, due date, and risk of the code at the point. 
 
+![The table mode: activity tints, the echo area, the yellow free-time rows, an inserted block, code completion, a red clash, the week report, and a block moved into the next section](assets/images/table-mode.gif)
+
 `M-<up>` and `M-<down>` move a block or a legend entry.
 `C-c C-;` opens a menu that inserts blocks with a suggested time range, deletes a block or a legend entry, moves the section activities into the cells, inserts projects with the next free code (a single letter, then a digit `0` to `9`, then `AA`, `AB`, and so on, so the legend can hold 712 projects).
 The package asks for each project's name and `YYYY-MM-DD` deadline, sorts the legend by project number, splits old descriptions into a project and a deadline, copies a project from the semester lists that follow the weekly table into this week's legend, marks a current-semester project completed, renames the file to its canonical code, and reports the name, clashes, totals, and legend of the week. 
 
 The menu's Coach column runs the planning checks and helpers on the open week/
 The menu's Views column opens the hour view (`h`) and the progress dashboard (`g`), updates the hours spent (`U`), and adds the current list's projects to the progress table (`A`). 
+
+![The hour view, the jump from a block to its cell, the progress dashboard, and the Pomodoro timer in the mode line](assets/images/views.gif)
+
 Each edit rewrites one line of the file, and each move swaps lines, so the scheduler reads the file as the editor shows it. See `docs/table-mode.md`.
 
 ## Command reference
@@ -329,6 +338,8 @@ make parity WRITING_SCHEDULE_DIR=../writing-schedule PY_DIR=../writing-habit WSP
 make checkdoc
 make lint
 ```
+
+The animations in this README are recorded from a GUI Emacs by `tools/gifs/record.el` and assembled by `tools/gifs/assemble.py`. Run `make gifs` to record them again after a change to the interface. See `tools/gifs/README.org`.
 
 ## Relationship to the other packages
 

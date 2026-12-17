@@ -39,5 +39,20 @@ plot.png
   Title:       writing-habit planned-versus-actual chart
   Description: Grouped bar chart of planned versus actual minutes per project for one week.
 
+table-mode.gif
+  Title:       writing-habit table mode
+  Description: Animation of the weekly table mode: activity tints, the echo area, free-time rows, an inserted block, code completion, a clash, the week report, and a moved block.
+
+menu.gif
+  Title:       writing-habit command menu
+  Description: Animation of the command menu: the Track form imports a CSV, the log shows the shell lines, and the Compare form opens the weekly report.
+
+views.gif
+  Title:       writing-habit hour view, progress dashboard, and Pomodoro timer
+  Description: Animation of the hour view, the jump from a block to its cell, the progress dashboard, and the Pomodoro timer in the mode line.
+
+The three GIFs were recorded in terminal Emacs 29.3 with the modus-operandi
+theme, and each carries the attribution in a GIF comment.
+
 Suggested attribution:
   "writing-habit" figures by Blaine H. M. Mooers, licensed under CC BY 4.0. https://github.com/MooersLab/writing-habit-el

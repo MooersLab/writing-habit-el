@@ -1,0 +1,81 @@
+#+TITLE: Recording the README GIFs
+#+OPTIONS: toc:nil num:nil author:nil
+#+LaTeX_HEADER: \usepackage[margin=0.5in]{geometry}
+
+* What is here
+#+INDEX: GIF recording
+
+- =record.el= drives a GUI Emacs through three scripted scenes and takes a screenshot after each step.
+- =assemble.py= scales the screenshots, adds a caption bar, and writes one GIF per scene. It needs Pillow (=python3 -m pip install pillow=).
+
+#+CAPTION: The scenes and the files they produce.
+#+ATTR_LATEX: :booktabs t :center t
+| Scene   | GIF                            | Shows                                                      |
+|---------+--------------------------------+------------------------------------------------------------|
+| =table= | =assets/images/table-mode.gif= | tints, echo area, insert, completion, clash, report, move  |
+| =menu=  | =assets/images/menu.gif=       | the menu, the Track form, the log, the Compare report      |
+| =views= | =assets/images/views.gif=      | hour view, progress dashboard, Pomodoro timer              |
+
+* Running it on macOS
+#+INDEX: macOS
+
+Run this from the repository root, with a checkout of writing-schedule beside it.
+
+#+BEGIN_SRC sh
+make gifs GUI_EMACS=/Applications/Emacs.app/Contents/MacOS/Emacs
+#+END_SRC
+
+Each scene opens an Emacs frame, plays for about 40 seconds, and closes. Leave the keyboard and mouse alone while a scene runs, and keep the frame on the main display with nothing on top of it, because the screenshot is taken of the frame's rectangle on the screen.
+
+The first run asks for the Screen Recording permission for the program that started Emacs, which is your terminal when you use =make=. Grant it in System Settings under Privacy and Security, then run =make gifs= again. Without the permission the screenshots show only the desktop.
+
+* Settings
+#+INDEX: settings
+
+#+CAPTION: Variables that change a recording.
+#+ATTR_LATEX: :booktabs t :center t
+| Variable               | Default               | Meaning                                         |
+|------------------------+-----------------------+-------------------------------------------------|
+| =GUI_EMACS=            | =$(EMACS)=            | the graphical Emacs to run, in the foreground   |
+| =WRITING_SCHEDULE_DIR= | =../writing-schedule= | the checkout of writing-schedule                |
+| =WH_GIF_DIR=           | =/tmp/wh-demo=        | the demo week and the captured frames           |
+| =GIF_WIDTH=            | =1000=                | width of the GIFs in pixels                     |
+| =WH_GIF_FONT=          | the default font      | font of the frame, such as =Menlo-14=           |
+| =WH_GIF_THEME=         | =modus-operandi=      | theme of the frame                              |
+
+To record one scene, run Emacs yourself and then assemble that scene.
+
+#+BEGIN_SRC sh
+/Applications/Emacs.app/Contents/MacOS/Emacs -Q -l tools/gifs/record.el --eval '(wh-rec-run "table")'
+python3 tools/gifs/assemble.py /tmp/wh-demo/frames/table assets/images/table-mode.gif
+#+END_SRC
+
+* What it leaves alone
+#+INDEX: safety
+
+Emacs starts with =-Q=, so your configuration and buffers are not loaded. The scenes work on a demo week that =record.el= writes to =WH_GIF_DIR=, dated in the current week. The Pomodoro record is turned off, and the Pomodoro state file, the mytime.db path, and the transient history all point into that folder, so your own time-tracking database is never opened.
+
+* Changing a scene
+#+INDEX: scenes
+
+A scene is a list of steps in =record.el=.
+
+#+CAPTION: The steps of a scene.
+#+ATTR_LATEX: :booktabs t :center t
+| Step                     | Effect                                                         |
+|--------------------------+----------------------------------------------------------------|
+| =(:caption TEXT)=        | set the caption of the frames that follow                      |
+| =(:keys KEYS WAIT)=      | press KEYS, in =kbd= notation, then wait WAIT seconds          |
+| =(:text STRING WAIT)=    | type STRING, then wait                                         |
+| =(:repeat KEYS N MS)=    | press KEYS N times with a frame of MS milliseconds after each  |
+| =(:mx COMMAND HOLD)=     | run COMMAND through =M-x= and hold the result for HOLD ms      |
+| =(:snap MS)=             | take a frame that the GIF shows for MS milliseconds            |
+| =(:wait SECONDS)=        | wait, for example for the idle timer that draws the tints      |
+| =(:eval FORM)=           | evaluate FORM off camera                                       |
+
+Press the two keys of a transient option, such as =-= and =f=, as two =:keys= steps.
+
+* Status
+#+INDEX: status
+
+The key driver and all three scenes were tested with GUI Emacs 29.3 under X on Linux, where the frames come from =x-export-frames=. The macOS =screencapture= branch of =wh-rec--capture= has not been run yet.

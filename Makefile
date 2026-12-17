@@ -3,6 +3,7 @@
 #   make test      run the ERT suite in batch
 #   make compile   byte-compile every module, treating warnings as failures
 #   make clean     remove byte-compiled files
+#   make gifs      record the README GIFs in a GUI Emacs (see tools/gifs/README.org)
 #
 # Most tests need writing-schedule.el.  The Makefile uses a checkout in
 # ../writing-schedule when there is one.  Point WRITING_SCHEDULE_DIR at
@@ -71,7 +72,7 @@ TESTS = test/writing-habit-name-tests.el \
 LOADPATH = -L . $(if $(WRITING_SCHEDULE_DIR),-L $(WRITING_SCHEDULE_DIR),)
 TESTLOAD = $(foreach t,$(TESTS),-l $(t))
 
-.PHONY: test compile clean checkdoc lint parity
+.PHONY: test compile clean checkdoc lint parity gifs
 
 test:
 	$(EMACS) -Q -batch $(LOADPATH) -l ert $(TESTLOAD) \
@@ -100,6 +101,22 @@ PY_DIR ?= ../writing-habit
 WSPY_DIR ?= ../writing-schedule-py
 parity:
 	test/parity/run.sh $(WRITING_SCHEDULE_DIR) $(PY_DIR) $(WSPY_DIR)
+
+# Record the README GIFs.  GUI_EMACS must start a graphical Emacs and stay in
+# the foreground until Emacs exits, so on macOS point it at the binary inside
+# the application, not at a wrapper that calls open.
+GUI_EMACS ?= $(EMACS)
+PYTHON ?= python3
+WH_GIF_DIR ?= /tmp/wh-demo
+GIF_WIDTH ?= 1000
+gifs:
+	for s in table menu views; do \
+	  WH_GIF_DIR=$(WH_GIF_DIR) WRITING_SCHEDULE_DIR=$(abspath $(WRITING_SCHEDULE_DIR)) \
+	    $(GUI_EMACS) -Q -l tools/gifs/record.el --eval "(wh-rec-run \"$$s\")" || exit 1; \
+	done
+	$(PYTHON) tools/gifs/assemble.py --width $(GIF_WIDTH) $(WH_GIF_DIR)/frames/table assets/images/table-mode.gif
+	$(PYTHON) tools/gifs/assemble.py --width $(GIF_WIDTH) $(WH_GIF_DIR)/frames/menu assets/images/menu.gif
+	$(PYTHON) tools/gifs/assemble.py --width $(GIF_WIDTH) $(WH_GIF_DIR)/frames/views assets/images/views.gif
 
 clean:
 	rm -f *.elc test/*.elc
