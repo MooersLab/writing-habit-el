@@ -317,16 +317,6 @@ PROJECT is nil when none or a tie is found among PROJECTS."
      :cookie (writing-habit-helpers-capture-priority text)
      :how (cdr found))))
 
-(defun writing-habit-helpers-capture-facts (text projects)
-  "Write what a model may see, the PROJECTS and the captured TEXT."
-  (string-join
-   (append '("Projects:")
-           (mapcar (lambda (p) (format "  %s: %s" (writing-habit-helpers-project-code p)
-                                       (writing-habit-helpers-project-name p)))
-                   projects)
-           (list (concat "Captured words: " (string-join (split-string text) " "))))
-   "\n"))
-
 ;;;; Project numbering help
 
 (defconst writing-habit-helpers--numbering-common
@@ -840,10 +830,6 @@ KIND is repeated, low, or same_step, and TASK the work to break down."
       (_ (format "The next step for %s has read “%s” in its last %d reviews."
                  who (writing-habit-helpers-stuck-task stuck)
                  (writing-habit-helpers-stuck-times stuck))))))
-
-(defun writing-habit-helpers-stuck-advice (_stuck)
-  "Return the advice for a stuck project."
-  "Break it into smaller objectives that can each be finished in one block. Press Suggest to have the coach draft them.")
 
 (defun writing-habit-helpers-stuck-normalize (text)
   "Return TEXT lowercased, with single spaces and only letters and digits."

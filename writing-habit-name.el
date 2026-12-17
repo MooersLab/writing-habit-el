@@ -216,10 +216,6 @@ an activity name or a project letter to its block count."
 
 ;;;; Encoding
 
-(defconst writing-habit-name-risk-to-tag
-  '(("safe" . "safe") ("speculative" . "risky"))
-  "Map the stored risk class to the tag written in a table.")
-
 (defun writing-habit-name--activity-letter (activity)
   "Return the code letter for ACTIVITY, which is a name or a letter string."
   (or (car (rassoc activity writing-habit-name-activities))

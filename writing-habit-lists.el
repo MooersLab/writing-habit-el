@@ -339,16 +339,5 @@ the completed list."
           (cl-pushnew (substring token 0 4) found :test #'string=))))
     (nreverse found)))
 
-(defun writing-habit-lists-after-first-table (text)
-  "Return the lines of TEXT after its first org table."
-  (let ((lines (split-string text "\n")) (seen nil) (out nil) (i 0))
-    (catch 'done
-      (dolist (line lines)
-        (if (string-prefix-p "|" (string-trim-left line))
-            (setq seen t)
-          (when seen (setq out (nthcdr i lines)) (throw 'done nil)))
-        (setq i (1+ i))))
-    out))
-
 (provide 'writing-habit-lists)
 ;;; writing-habit-lists.el ends here
