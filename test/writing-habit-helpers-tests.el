@@ -410,8 +410,8 @@
         (let ((db (writing-habit-db-connect path)))
           (writing-habit-db-init db)
           (let ((a (writing-habit-db-get-or-create-project db "Z" "1006AIrxOpt" "safe"))
-                (monday (writing-habit-helpers--iso
-                         (- (writing-habit-helpers--abs (writing-habit-helpers--today)) 2))))
+                (monday (writing-habit-util-day-to-iso
+                         (- (writing-habit-util-iso-to-day (writing-habit-util-today)) 2))))
             (sqlite-execute db "INSERT INTO session(day, actual_min, project_id, source)
  VALUES (?, 90, ?, 'manual')" (list monday a)))
           (writing-habit-db-close db)

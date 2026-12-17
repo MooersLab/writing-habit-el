@@ -64,6 +64,7 @@
 (require 'writing-habit-track)
 (require 'writing-habit-checks)
 (require 'writing-habit-hours)
+(require 'writing-habit-util)
 
 (declare-function writing-habit-table-current "writing-habit-table-mode")
 (declare-function writing-habit-table--apply "writing-habit-table-mode" (model))
@@ -147,19 +148,12 @@ nil, and PLANNED is non-nil when the project is checked for next week."
         (t (let ((s (format "%.2f" value)))
              (string-trim-right (string-trim-right s "0") "\\.")))))
 
-(defun writing-habit-progress--day-number (iso)
-  "Return the absolute day number of ISO date ISO."
-  (calendar-absolute-from-gregorian
-   (list (string-to-number (substring iso 5 7))
-         (string-to-number (substring iso 8 10))
-         (string-to-number (substring iso 0 4)))))
-
 (defun writing-habit-progress-days-left (row &optional today)
   "Return the days from TODAY to ROW's deadline, negative once it has passed."
   (let ((due (writing-habit-progress-row-deadline row)))
     (when due
-      (- (writing-habit-progress--day-number due)
-         (writing-habit-progress--day-number
+      (- (writing-habit-util-iso-to-day due)
+         (writing-habit-util-iso-to-day
           (or today (funcall writing-habit-progress-today-function)))))))
 
 (defun writing-habit-progress-days-text (days)
@@ -759,11 +753,6 @@ overlap, keep every run within two hours, and a day holds at most four."
           (writing-habit-progress-block-start block) (writing-habit-progress-block-end block)
           (writing-habit-progress-label (writing-habit-progress-block-row block))))
 
-(defun writing-habit-progress--hours (minutes)
-  "Return MINUTES as 7 h 30 min, or 45 min."
-  (let ((h (/ minutes 60)) (m (% minutes 60)))
-    (if (> h 0) (format "%d h %02d min" h m) (format "%d min" m))))
-
 (defun writing-habit-progress--minutes-of (plan row)
   "Return the minutes PLAN gives ROW."
   (or (cdr (seq-find (lambda (s) (equal (writing-habit-progress-row-number (car s))
@@ -791,7 +780,7 @@ overlap, keep every run within two hours, and a day holds at most four."
   "Write PLAN as the facts the model receives."
   (let ((lines (list (format "Minutes to plan next week: %d (%s)"
                              (writing-habit-progress-plan-capacity plan)
-                             (writing-habit-progress--hours (writing-habit-progress-plan-capacity plan))))))
+                             (writing-habit-util-hours-string (writing-habit-progress-plan-capacity plan))))))
     (dolist (s (writing-habit-progress-plan-shares plan))
       (let ((row (car s)))
         (push (format "Project %s: weight %s, %s hours left of %s, planned %d minutes (%s)"
@@ -799,7 +788,7 @@ overlap, keep every run within two hours, and a day holds at most four."
                       (writing-habit-progress--fmt (writing-habit-progress-row-weight row))
                       (writing-habit-progress--fmt (writing-habit-progress-remaining row))
                       (writing-habit-progress--fmt (writing-habit-progress-row-estimate row))
-                      (cdr s) (writing-habit-progress--hours (cdr s)))
+                      (cdr s) (writing-habit-util-hours-string (cdr s)))
               lines)))
     (dolist (b (writing-habit-progress-plan-blocks plan))
       (push (format "Block: %s, in %s hours for new writing" (writing-habit-progress-block-line b)
@@ -833,18 +822,18 @@ overlap, keep every run within two hours, and a day holds at most four."
      (t
       (concat
        (if (null (cdr shares))
-           (format "All of next week's %s go to %s." (writing-habit-progress--hours (cdar shares))
+           (format "All of next week's %s go to %s." (writing-habit-util-hours-string (cdar shares))
                    (writing-habit-progress-label (caar shares)))
          (format "Next week's %s go by weight to %s."
-                 (writing-habit-progress--hours (writing-habit-progress-plan-capacity plan))
+                 (writing-habit-util-hours-string (writing-habit-progress-plan-capacity plan))
                  (writing-habit-progress--series
                   (mapcar (lambda (s) (format "%s (%s)" (writing-habit-progress-label (car s))
-                                              (writing-habit-progress--hours (cdr s))))
+                                              (writing-habit-util-hours-string (cdr s))))
                           shares))))
        " The heaviest projects take the hours your energy profile rates best for new writing, in blocks of at most 90 minutes with a break after every two hours."
        (if (writing-habit-progress-plan-unplaced plan)
            (concat " " (mapconcat (lambda (u) (format "%s of %s found no free slot"
-                                                      (writing-habit-progress--hours (cdr u))
+                                                      (writing-habit-util-hours-string (cdr u))
                                                       (writing-habit-progress-label (car u))))
                                   (writing-habit-progress-plan-unplaced plan) "; ")
                    ".")

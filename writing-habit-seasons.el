@@ -41,6 +41,7 @@
 (require 'writing-habit-db)
 (require 'writing-habit-compare)
 (require 'writing-habit-dashboard)
+(require 'writing-habit-util)
 
 (declare-function org-read-date "org" (&rest args))
 
@@ -72,8 +73,8 @@ group column in ROWS, and EMPTY is the message shown when there are no rows."
                     "</td><td>" (writing-habit-dashboard--meter
                                  (cdr (assoc "planned_min" r)) (cdr (assoc "actual_min" r)) scale)
                     "</td><td class=\"num\">"
-                    (writing-habit-dashboard--ratio (cdr (assoc "actual_min" r))
-                                                    (cdr (assoc "planned_min" r)))
+                    (writing-habit-util-ratio (cdr (assoc "actual_min" r))
+                                              (cdr (assoc "planned_min" r)))
                     "</td></tr>")))))
         (append out (list "    </tbody>" "  </table>"))))))
 
@@ -109,7 +110,7 @@ group column in ROWS, and EMPTY is the message shown when there are no rows."
                  (concat "    <div class=\"tile\"><div class=\"v\">" (number-to-string actual-total)
                          "</div><div class=\"k\">actual minutes</div></div>")
                  (concat "    <div class=\"tile\"><div class=\"v\">"
-                         (writing-habit-dashboard--ratio actual-total planned-total)
+                         (writing-habit-util-ratio actual-total planned-total)
                          "</div><div class=\"k\">overall adherence</div></div>")
                  "  </section>")))
     (setq lines (append lines (writing-habit-seasons--section

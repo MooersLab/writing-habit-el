@@ -43,6 +43,7 @@
 (require 'subr-x)
 (require 'seq)
 (require 'writing-habit-compare)
+(require 'writing-habit-util)
 
 (declare-function org-mode "org" ())
 (declare-function org-read-date "org" (&rest args))
@@ -53,12 +54,6 @@
 (defun writing-habit-report--fmt (value)
   "Format an adherence VALUE, or \"n/a\" when it is nil."
   (if (null value) "n/a" (format "%.2f" value)))
-
-(defun writing-habit-report--ratio (actual planned)
-  "Format ACTUAL over PLANNED to two places, or \"n/a\" when PLANNED is zero."
-  (if (and planned (> planned 0))
-      (format "%.2f" (/ (float actual) planned))
-    "n/a"))
 
 (defun writing-habit-report--pct (part whole)
   "Format PART as a whole-number percent of WHOLE, or \"n/a\" when WHOLE is zero."
@@ -197,7 +192,7 @@ figure."
     (push "" out)
     (push (format "Planned %d min, actual %d min, overall adherence %s."
                   planned-total actual-total
-                  (writing-habit-report--ratio actual-total planned-total))
+                  (writing-habit-util-ratio actual-total planned-total))
           out)
     (when proj
       (push "" out)

@@ -58,6 +58,7 @@
 (require 'writing-habit-compare)
 (require 'writing-habit-records)
 (require 'writing-habit-track)
+(require 'writing-habit-util)
 
 (declare-function org-read-date "org" (&rest args))
 
@@ -150,15 +151,6 @@
 (defun writing-habit-dashboard--pct (value whole)
   "Return VALUE as a whole-number percent of WHOLE, rounded half up."
   (if (<= whole 0) 0 (floor (+ 0.5 (/ (* 100.0 value) whole)))))
-
-(defun writing-habit-dashboard--ratio (actual planned)
-  "Format ACTUAL over PLANNED to two places, or \"n/a\" when PLANNED is zero.
-Every displayed ratio is computed here rather than read from the adherence
-column of a view, because ROUND in SQL is not portable.  SQLite has changed
-its rounding of a value such as 510/1200, which is exactly 0.425, so the
-same database rendered on two machines produced two different pages and the
-cross-port fixture failed on whichever machine did not write it."
-  (if (and planned (> planned 0)) (format "%.2f" (/ (float actual) planned)) "n/a"))
 
 (defun writing-habit-dashboard--meter (planned actual scale)
   "Return a two-bar meter of PLANNED and ACTUAL, scaled to SCALE."
@@ -296,7 +288,7 @@ Each row is (offset start end code activity)."
    (concat "    <div class=\"tile\"><div class=\"v\">" (number-to-string actual-total)
            "</div><div class=\"k\">actual minutes</div></div>")
    (concat "    <div class=\"tile\"><div class=\"v\">"
-           (writing-habit-dashboard--ratio actual-total planned-total)
+           (writing-habit-util-ratio actual-total planned-total)
            "</div><div class=\"k\">overall adherence</div></div>")
    (concat "    <div class=\"tile\"><div class=\"v\">" (number-to-string streak)
            "</div><div class=\"k\">day writing streak</div></div>")
@@ -370,8 +362,8 @@ Each row is (offset start end code activity)."
                     "</td><td>" (writing-habit-dashboard--meter
                                  (cdr (assoc "planned_min" r)) (cdr (assoc "actual_min" r)) scale)
                     "</td><td class=\"num\">"
-                    (writing-habit-dashboard--ratio (cdr (assoc "actual_min" r))
-                                                    (cdr (assoc "planned_min" r)))
+                    (writing-habit-util-ratio (cdr (assoc "actual_min" r))
+                                              (cdr (assoc "planned_min" r)))
                     "</td></tr>")))))
         (append out (list "    </tbody>" "  </table>"
                           (concat "  <div class=\"legend\">"
@@ -537,7 +529,7 @@ as before.")
 
 (defun writing-habit-dashboard--day-label (day week-start)
   "Return the short day name of DAY in the week of WEEK-START, or DAY itself."
-  (let ((offset (- (writing-habit-records--abs day) (writing-habit-records--abs week-start))))
+  (let ((offset (- (writing-habit-util-iso-to-day day) (writing-habit-util-iso-to-day week-start))))
     (if (and (>= offset 0) (< offset 7))
         (aref writing-habit-dashboard--day-labels offset)
       day)))

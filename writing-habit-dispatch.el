@@ -62,6 +62,7 @@
 (require 'transient)
 (require 'writing-habit-db)
 (require 'writing-habit-menu)
+(require 'writing-habit-util)
 
 (declare-function writing-habit--dispatch "writing-habit" (args))
 (declare-function writing-habit-track-harvest-clock-file "writing-habit-track" (db-file org-file))
@@ -290,10 +291,6 @@ Return the printed output."
     (append (and db (list (concat "--db=" (expand-file-name db))))
             more)))
 
-(defun writing-habit-dispatch--today ()
-  "Return today's date as an ISO string."
-  (format-time-string "%F"))
-
 (defun writing-habit-dispatch--read-tag (prompt initial-input history)
   "Read a context tag after PROMPT, offering the common ones.
 INITIAL-INPUT and HISTORY are passed to `completing-read'."
@@ -340,7 +337,7 @@ INITIAL-INPUT and HISTORY are passed to `completing-read'."
 (transient-define-prefix writing-habit-dispatch-plan ()
   "Create a database and import a weekly plan."
   :init-value (lambda (obj) (oset obj value (writing-habit-dispatch--seed
-                     (concat "--week=" (writing-habit-dispatch--today)))))
+                     (concat "--week=" (writing-habit-util-today)))))
   ["Options"
    (writing-habit-dispatch--db)
    (writing-habit-dispatch--table)
@@ -405,7 +402,7 @@ The file option names the mytime.db; when it is unset or not a database,
 (transient-define-prefix writing-habit-dispatch-track ()
   "Record the effort you spent."
   :init-value (lambda (obj) (oset obj value (writing-habit-dispatch--seed
-                     (concat "--day=" (writing-habit-dispatch--today)) "--format=csv")))
+                     (concat "--day=" (writing-habit-util-today)) "--format=csv")))
   ["Options"
    (writing-habit-dispatch--db)
    ("-f" "Actuals, org, or mytime.db file" "--path=" :reader transient-read-existing-file)
@@ -466,7 +463,7 @@ The file option names the mytime.db; when it is unset or not a database,
 (transient-define-prefix writing-habit-dispatch-compare ()
   "Compare the week you planned with the week you had."
   :init-value (lambda (obj) (oset obj value (writing-habit-dispatch--seed
-                     (concat "--week=" (writing-habit-dispatch--today)))))
+                     (concat "--week=" (writing-habit-util-today)))))
   ["Options"
    (writing-habit-dispatch--db)
    (writing-habit-dispatch--week)
@@ -527,7 +524,7 @@ The file option names the mytime.db; when it is unset or not a database,
 (transient-define-prefix writing-habit-dispatch-context ()
   "Tag weeks with the events that shaped them."
   :init-value (lambda (obj) (oset obj value (writing-habit-dispatch--seed
-                     (concat "--week=" (writing-habit-dispatch--today)))))
+                     (concat "--week=" (writing-habit-util-today)))))
   ["Options"
    (writing-habit-dispatch--db)
    ("-w" "Week (empty lists every week)" "--week=" :reader writing-habit-dispatch--read-date)
@@ -684,7 +681,7 @@ The file option names the mytime.db; when it is unset or not a database,
   "Turn the weekly table into a dated schedule and a calendar file."
   :init-value (lambda (obj) (oset obj value (append (and writing-habit-dispatch--last-table
                                  (list (concat "--path=" writing-habit-dispatch--last-table)))
-                            (list (concat "--week=" (writing-habit-dispatch--today))))))
+                            (list (concat "--week=" (writing-habit-util-today))))))
   ["Options"
    (writing-habit-dispatch--table)
    ("-w" "Week or day (any date)" "--week=" :reader writing-habit-dispatch--read-date)
@@ -729,7 +726,7 @@ The file option names the mytime.db; when it is unset or not a database,
   "Print time-block sheets from the weekly table."
   :init-value (lambda (obj) (oset obj value (append (and writing-habit-dispatch--last-table
                                  (list (concat "--path=" writing-habit-dispatch--last-table)))
-                            (list (concat "--week=" (writing-habit-dispatch--today))
+                            (list (concat "--week=" (writing-habit-util-today))
                                   "--format=both"))))
   ["Options"
    (writing-habit-dispatch--table)

@@ -54,6 +54,7 @@
 (require 'writing-habit-lists)
 (require 'writing-habit-name)
 (require 'writing-habit-table)
+(require 'writing-habit-util)
 
 (defvar writing-habit-dispatch--last-db)
 (defvar writing-habit-default-db)
@@ -76,31 +77,10 @@ With nil, triage takes the day sixteen weeks from today."
 
 ;;;; Small shared helpers
 
-(defun writing-habit-helpers--abs (iso)
-  "Return the absolute day number of the ISO date ISO."
-  (calendar-absolute-from-gregorian
-   (list (string-to-number (substring iso 5 7))
-         (string-to-number (substring iso 8 10))
-         (string-to-number (substring iso 0 4)))))
-
-(defun writing-habit-helpers--iso (abs)
-  "Return the ISO date of the absolute day number ABS."
-  (let ((date (calendar-gregorian-from-absolute abs)))
-    (format "%04d-%02d-%02d" (nth 2 date) (nth 0 date) (nth 1 date))))
-
-(defun writing-habit-helpers--today ()
-  "Return today as YYYY-MM-DD."
-  (format-time-string "%Y-%m-%d"))
-
 (defun writing-habit-helpers--project-number (project)
   "Return the leading four-digit number of PROJECT, or nil."
   (when (string-match "\\`[ \t\n]*\\([0-9]\\{4\\}\\)" (or project ""))
     (match-string 1 project)))
-
-(defun writing-habit-helpers--table-p (db name)
-  "Return non-nil when DB has a table called NAME."
-  (sqlite-select db "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
-                 (list name)))
 
 ;;;; Quick capture
 
@@ -712,12 +692,12 @@ the database holds for the code names the project."
   "Suggest keep, defer, or drop for PROJECT due DEADLINE.
 WEEKS is an alist of (MONDAY . MINUTES), TODAY and PERIOD-END ISO dates,
 and TARGET the title of the list a deferred project goes to."
-  (let* ((today-abs (writing-habit-helpers--abs today))
+  (let* ((today-abs (writing-habit-util-iso-to-day today))
          (monday (- today-abs (mod (+ (calendar-day-of-week
                                        (calendar-gregorian-from-absolute today-abs))
                                       6)
                                    7)))
-         (cutoff (writing-habit-helpers--iso (- monday (* 7 writing-habit-helpers-recent-weeks))))
+         (cutoff (writing-habit-util-day-to-iso (- monday (* 7 writing-habit-helpers-recent-weeks))))
          (recent (apply #'+ (mapcar #'cdr (seq-filter (lambda (w) (not (string< (car w) cutoff)))
                                                       weeks))))
          (total (apply #'+ (mapcar #'cdr weeks)))
@@ -848,7 +828,7 @@ KIND is repeated, low, or same_step, and TASK the work to break down."
   "Return the first sign in DB that project CODE is stuck, or nil.
 Only blocks that start before BEFORE, a (DAY . START) pair, and on or
 before TODAY are read, so a block does not judge itself."
-  (when (writing-habit-helpers--table-p db "block_objective")
+  (when (writing-habit-util-table-p db "block_objective")
     (let* ((row (car (sqlite-select db "SELECT description FROM project WHERE code = ?"
                                     (list code))))
            (project (or (car row) ""))
@@ -902,7 +882,7 @@ before TODAY are read, so a block does not judge itself."
                                    :task last-unmet :blocks (length recent)
                                    :met met :committed committed)))))))))
         (or found
-            (when (writing-habit-helpers--table-p db "session_review")
+            (when (writing-habit-util-table-p db "session_review")
               (let ((steps (seq-filter
                             (lambda (r) (and (writing-habit-helpers--before-p
                                               (nth 0 r) (nth 1 r) before)
@@ -940,12 +920,6 @@ Only blocks on or before TODAY are read."
      "\n")))
 
 ;;;; Commands
-
-(defun writing-habit-helpers--db-path ()
-  "Return the habit database file, asking when none is known."
-  (or (and (boundp 'writing-habit-dispatch--last-db) writing-habit-dispatch--last-db)
-      (and (boundp 'writing-habit-default-db) writing-habit-default-db)
-      (read-file-name "Habit database: " nil nil t)))
 
 (defun writing-habit-helpers--legend (model)
   "Return the legend of MODEL as an alist of (CODE . DESCRIPTION)."
@@ -1057,24 +1031,24 @@ and dropping takes a project off the lists only."
   (let* ((model (writing-habit-table-current))
          (after (writing-habit-table-after model))
          (carried (writing-habit-lists-entries after "carried-over-projects"))
-         (today (writing-habit-helpers--today))
+         (today (writing-habit-util-today))
          (end (or writing-habit-helpers-semester-end
-                  (writing-habit-helpers--iso (+ (writing-habit-helpers--abs today) (* 16 7)))))
+                  (writing-habit-util-day-to-iso (+ (writing-habit-util-iso-to-day today) (* 16 7)))))
          (history nil))
     (when carried
       (let ((names (delq nil (mapcar (lambda (e) (when (writing-habit-lists-entry-code e)
                                                    (cons (writing-habit-lists-entry-code e)
                                                          (writing-habit-lists-entry-project e))))
                                      carried)))
-            (db (writing-habit-db-connect (writing-habit-helpers--db-path))))
+            (db (writing-habit-db-connect (writing-habit-util-db-path))))
         (dolist (p (writing-habit-helpers--legend model))
           (unless (assoc (car p) names)
             (setq names (append names (list (cons (car p) (car (writing-habit-table-split-due-date
                                                                 (cdr p)))))))))
         (unwind-protect
             (setq history (writing-habit-helpers-triage-minutes-by-project
-                           db names (writing-habit-helpers--iso
-                                     (- (writing-habit-helpers--abs today) (* 26 7)))))
+                           db names (writing-habit-util-day-to-iso
+                                     (- (writing-habit-util-iso-to-day today) (* 26 7)))))
           (writing-habit-db-close db))))
     (let* ((found (writing-habit-helpers-triage carried history today end
                                                 "Next semester projects"))
@@ -1110,9 +1084,9 @@ and dropping takes a project off the lists only."
   (interactive)
   (let* ((model (writing-habit-table-current))
          (codes (mapcar #'car (writing-habit-helpers--legend model)))
-         (db (writing-habit-db-connect (writing-habit-helpers--db-path)))
+         (db (writing-habit-db-connect (writing-habit-util-db-path)))
          (found (unwind-protect
-                    (writing-habit-helpers-stuck-find db codes (writing-habit-helpers--today))
+                    (writing-habit-helpers-stuck-find db codes (writing-habit-util-today))
                   (writing-habit-db-close db))))
     (with-current-buffer (get-buffer-create "*writing-habit stuck*")
       (let ((inhibit-read-only t))

@@ -51,6 +51,7 @@
 (require 'writing-habit-name)
 (require 'writing-habit-records)
 (require 'writing-habit-table)
+(require 'writing-habit-util)
 
 (declare-function writing-habit-table-current "writing-habit-table-mode")
 (declare-function writing-habit-table--apply "writing-habit-table-mode" (model))
@@ -87,18 +88,6 @@ With nil, the last sixteen weeks up to today stand in for it."
 
 ;;;; Small helpers
 
-(defun writing-habit-checks--abs (iso)
-  "Return the absolute day number of the ISO date string ISO."
-  (calendar-absolute-from-gregorian
-   (list (string-to-number (substring iso 5 7))
-         (string-to-number (substring iso 8 10))
-         (string-to-number (substring iso 0 4)))))
-
-(defun writing-habit-checks--iso (day)
-  "Return the absolute day number DAY as an ISO date string."
-  (let ((date (calendar-gregorian-from-absolute day)))
-    (format "%04d-%02d-%02d" (nth 2 date) (nth 0 date) (nth 1 date))))
-
 (defun writing-habit-checks--valid-iso (text)
   "Return TEXT when it is a real ISO date, else nil."
   (when (and text (string-match-p "\\`[0-9]\\{4\\}-[0-9]\\{2\\}-[0-9]\\{2\\}\\'" text))
@@ -108,24 +97,9 @@ With nil, the last sixteen weeks up to today stand in for it."
       (when (and (<= 1 month 12) (<= 1 day (calendar-last-day-of-month month year)))
         text))))
 
-(defun writing-habit-checks--today ()
-  "Return today as an ISO date string."
-  (format-time-string "%Y-%m-%d"))
-
-(defun writing-habit-checks--minute (clock)
-  "Return the minute of the day of the HH:MM string CLOCK, or nil."
-  (when (and clock (string-match "\\`\\([0-9]+\\):\\([0-9]+\\)" clock))
-    (+ (* 60 (string-to-number (match-string 1 clock)))
-       (string-to-number (match-string 2 clock)))))
-
 (defun writing-habit-checks--clock (minute)
   "Return MINUTE of the day as HH:MM."
   (format "%02d:%02d" (/ minute 60) (% minute 60)))
-
-(defun writing-habit-checks--hours (minutes)
-  "Write MINUTES as hours and minutes, as the Python port does."
-  (let ((hours (/ minutes 60)) (rest (% minutes 60)))
-    (if (> hours 0) (format "%d h %02d min" hours rest) (format "%d min" rest))))
 
 (defun writing-habit-checks--pct (actual planned)
   "Return ACTUAL as a rounded percent of PLANNED, or nil without a plan."
@@ -140,26 +114,10 @@ With nil, the last sixteen weeks up to today stand in for it."
     (2 (concat (car items) " and " (cadr items)))
     (_ (concat (string-join (butlast items) ", ") ", and " (car (last items))))))
 
-(defun writing-habit-checks--key< (a b)
-  "Compare the key lists A and B element by element.
-Numbers compare by value, strings by `string<', and booleans as nil
-before t."
-  (catch 'done
-    (while (or a b)
-      (let ((x (car a)) (y (car b)))
-        (cond ((and (numberp x) (numberp y))
-               (unless (= x y) (throw 'done (< x y))))
-              ((and (stringp x) (stringp y))
-               (unless (string= x y) (throw 'done (string< x y))))
-              (t (let ((x (if x 1 0)) (y (if y 1 0)))
-                   (unless (= x y) (throw 'done (< x y)))))))
-      (setq a (cdr a) b (cdr b)))
-    nil))
-
 (defun writing-habit-checks--sort-by (key items)
   "Return ITEMS sorted stably by the key list KEY gives each one."
   (sort (copy-sequence items)
-        (lambda (a b) (writing-habit-checks--key< (funcall key a) (funcall key b)))))
+        (lambda (a b) (writing-habit-util-key< (funcall key a) (funcall key b)))))
 
 (defun writing-habit-checks--rstrip-dot (text)
   "Return TEXT without trailing full stops."
@@ -168,11 +126,6 @@ before t."
 (defun writing-habit-checks--clean (text)
   "Collapse the white space of TEXT."
   (string-trim (replace-regexp-in-string "[ \t\n]+" " " (or text ""))))
-
-(defun writing-habit-checks--tables (db)
-  "Return the names of the tables and views of DB."
-  (mapcar #'car (sqlite-select db "SELECT name FROM sqlite_master
- WHERE type IN ('table','view')")))
 
 ;;;; Slots: the blocks of the open week
 
@@ -233,10 +186,10 @@ LEGEND is an alist of (CODE . DESCRIPTION) and LISTS a list of
 \(LIST-NAME CODE DESCRIPTION).  A project in both comes from the legend.
 The soonest comes first."
   (let* ((horizon (or horizon writing-habit-checks-coverage-days))
-         (first (writing-habit-checks--abs today))
+         (first (writing-habit-util-iso-to-day today))
          (last (+ first horizon))
          (found '()))
-    (cl-flet ((due-p (day) (and day (<= first (writing-habit-checks--abs day) last))))
+    (cl-flet ((due-p (day) (and day (<= first (writing-habit-util-iso-to-day day) last))))
       (dolist (pair legend)
         (let* ((split (writing-habit-name-split-deadline (cdr pair)))
                (day (writing-habit-checks--valid-iso (cdr split))))
@@ -271,8 +224,8 @@ ISO date.  The rules follow deadlines.py."
          (due-codes (delq nil (mapcar (lambda (p) (and (writing-habit-checks-project-in-legend p)
                                                        (writing-habit-checks-project-code p)))
                                       due)))
-         (start (writing-habit-checks--abs monday))
-         (now (writing-habit-checks--abs today))
+         (start (writing-habit-util-iso-to-day monday))
+         (now (writing-habit-util-iso-to-day today))
          (ahead (seq-filter (lambda (s) (>= (+ start (writing-habit-checks-slot-offset s)) now))
                             slots))
          (planned (make-hash-table :test #'equal))
@@ -300,7 +253,7 @@ ISO date.  The rules follow deadlines.py."
             (push (list project spent still) covered)
           (let ((risk (writing-habit-checks-risk-create
                        :project project
-                       :days-left (- (writing-habit-checks--abs
+                       :days-left (- (writing-habit-util-iso-to-day
                                       (writing-habit-checks-project-deadline project))
                                      now)
                        :planned spent :ahead still)))
@@ -361,20 +314,20 @@ ISO date.  The rules follow deadlines.py."
                   (format "Proposed block for it: %s, a %s block of %d minutes (%s) now planned for %s %s, which %s and keeps %d minutes (%s) ahead this week"
                           (writing-habit-checks-slot-label d) (writing-habit-checks-slot-category d)
                           (writing-habit-checks-slot-minutes d)
-                          (writing-habit-checks--hours (writing-habit-checks-slot-minutes d))
+                          (writing-habit-util-hours-string (writing-habit-checks-slot-minutes d))
                           (writing-habit-checks-slot-code d) (writing-habit-checks-risk-donor-name risk)
                           (if (writing-habit-checks-risk-donor-deadline risk)
                               (format "is due %s" (writing-habit-checks-risk-donor-deadline risk))
                             "has no deadline")
                           (writing-habit-checks-risk-donor-keeps risk)
-                          (writing-habit-checks--hours (writing-habit-checks-risk-donor-keeps risk)))
+                          (writing-habit-util-hours-string (writing-habit-checks-risk-donor-keeps risk)))
                 "Proposed block for it: none, because every block ahead belongs to a project that is due soon")
               lines)))
     (dolist (c (writing-habit-checks-coverage-covered result))
       (push (format "Covered: %s, due %s, %d minutes (%s) still ahead this week"
                     (writing-habit-checks--who (nth 0 c))
                     (writing-habit-checks-project-deadline (nth 0 c))
-                    (nth 2 c) (writing-habit-checks--hours (nth 2 c)))
+                    (nth 2 c) (writing-habit-util-hours-string (nth 2 c)))
             lines))
     (string-join (nreverse lines) "\n")))
 
@@ -417,7 +370,7 @@ ISO date.  The rules follow deadlines.py."
                                           (format "is due later, on %s"
                                                   (writing-habit-checks-risk-donor-deadline risk))
                                         "has no deadline")
-                                      (writing-habit-checks--hours
+                                      (writing-habit-util-hours-string
                                        (writing-habit-checks-risk-donor-keeps risk)))
                             " Every block ahead belongs to a project that is due soon, so find time by adding a block or by moving a deadline.")))
             (push text out)))
@@ -494,8 +447,8 @@ ISO date.  The rules follow deadlines.py."
 (defun writing-habit-checks-fit (profile activity start end)
   "Return the mean level, 0 to 2, of ACTIVITY in PROFILE from START to END."
   (let* ((levels (or (cdr (assoc activity profile)) (cdr (assoc "generative" profile))))
-         (first (writing-habit-checks--minute start))
-         (last (writing-habit-checks--minute end))
+         (first (writing-habit-util-clock-minute start))
+         (last (writing-habit-util-clock-minute end))
          (last (if (<= last first) (+ last (* 24 60)) last))
          (quarters (cl-loop for m from first below last by 15
                             collect (aref levels (% (/ m 60) 24)))))
@@ -637,13 +590,13 @@ on one day and of one length, and each block is used once."
 (defun writing-habit-checks-focus-by-hour (db)
   "Return the focus ratings of reviewed blocks in DB by (ACTIVITY . HOUR)."
   (let ((out '()))
-    (when (member "session_review" (writing-habit-checks--tables db))
+    (when (member "session_review" (writing-habit-util-db-objects db))
       (dolist (row (sqlite-select db "SELECT r.focus, b.start_time, b.end_time, c.name
  FROM session_review r JOIN project p ON p.code = r.code
  JOIN plan_block b ON b.day = r.day AND b.start_time = r.start_time AND b.project_id = p.project_id
  JOIN category c USING(category_id) WHERE r.focus IS NOT NULL"))
-        (let* ((first (writing-habit-checks--minute (nth 1 row)))
-               (last (writing-habit-checks--minute (nth 2 row)))
+        (let* ((first (writing-habit-util-clock-minute (nth 1 row)))
+               (last (writing-habit-util-clock-minute (nth 2 row)))
                (last (if (<= last first) (+ last (* 24 60)) last))
                (hours (seq-uniq (cl-loop for m from first below last by 15
                                          collect (% (/ m 60) 24)))))
@@ -709,16 +662,16 @@ See `writing-habit-records-block-outcomes'.")
   "Return the SLOTS that have passed with nothing tracked.
 OUTCOMES come from `writing-habit-checks-block-outcomes', MONDAY is an
 ISO date, and NOW is (ISO-DATE . MINUTE-OF-DAY)."
-  (let ((now-at (+ (* 1440 (writing-habit-checks--abs (car now))) (cdr now)))
-        (start (writing-habit-checks--abs monday)))
+  (let ((now-at (+ (* 1440 (writing-habit-util-iso-to-day (car now))) (cdr now)))
+        (start (writing-habit-util-iso-to-day monday)))
     (seq-filter
      (lambda (s)
        (let* ((day (+ start (writing-habit-checks-slot-offset s)))
-              (first (writing-habit-checks--minute (writing-habit-checks-slot-start s)))
-              (last (writing-habit-checks--minute (writing-habit-checks-slot-end s)))
+              (first (writing-habit-util-clock-minute (writing-habit-checks-slot-start s)))
+              (last (writing-habit-util-clock-minute (writing-habit-checks-slot-end s)))
               (ended (+ (* 1440 day) last (if (<= last first) 1440 0))))
          (and (<= ended now-at)
-              (seq-find (lambda (o) (and (equal (plist-get o :day) (writing-habit-checks--iso day))
+              (seq-find (lambda (o) (and (equal (plist-get o :day) (writing-habit-util-day-to-iso day))
                                          (equal (plist-get o :start) (writing-habit-checks-slot-start s))
                                          (equal (plist-get o :code) (writing-habit-checks-slot-code s))
                                          (equal (plist-get o :status) "missed")))
@@ -742,15 +695,15 @@ ISO date, and NOW is (ISO-DATE . MINUTE-OF-DAY)."
 DAYS are the day offsets of the table, NOW is (ISO-DATE . MINUTE), and
 TAKEN holds (OFFSET FIRST LAST) minutes promised to earlier rescues."
   (let* ((length (writing-habit-checks-slot-minutes missed))
-         (today (writing-habit-checks--abs (car now)))
-         (start (writing-habit-checks--abs monday))
+         (today (writing-habit-util-iso-to-day (car now)))
+         (start (writing-habit-util-iso-to-day monday))
          best)
     (dolist (offset days)
       (let ((day (+ start offset)))
         (unless (or (< day today) (< offset (writing-habit-checks-slot-offset missed)))
           (let ((busy (append
-                       (mapcar (lambda (s) (cons (writing-habit-checks--minute (writing-habit-checks-slot-start s))
-                                                 (writing-habit-checks--minute (writing-habit-checks-slot-end s))))
+                       (mapcar (lambda (s) (cons (writing-habit-util-clock-minute (writing-habit-checks-slot-start s))
+                                                 (writing-habit-util-clock-minute (writing-habit-checks-slot-end s))))
                                (seq-filter (lambda (s) (= (writing-habit-checks-slot-offset s) offset)) slots))
                        (mapcar (lambda (tk) (cons (nth 1 tk) (nth 2 tk)))
                                (seq-filter (lambda (tk) (= (car tk) offset)) taken))))
@@ -769,7 +722,7 @@ TAKEN holds (OFFSET FIRST LAST) minutes promised to earlier rescues."
                                           (cons (cons first last) busy)))
                                 (let ((key (list (- level) (and (seq-find (lambda (tk) (= (car tk) offset)) taken) t)
                                                  offset first)))
-                                  (when (or (null best) (writing-habit-checks--key< key (car best)))
+                                  (when (or (null best) (writing-habit-util-key< key (car best)))
                                     (setq best (cons key (list offset (writing-habit-checks--clock first)
                                                                (writing-habit-checks--clock last) level))))))))))))))
     (cdr best)))
@@ -803,8 +756,8 @@ LEGEND is an alist of (CODE . DESCRIPTION) that gives the deadlines."
               (push (writing-habit-checks-rescue-create
                      :missed m :reason "no free time of that length is left this week in hours that suit the work")
                     out)
-            (push (list (nth 0 found) (writing-habit-checks--minute (nth 1 found))
-                        (writing-habit-checks--minute (nth 2 found)))
+            (push (list (nth 0 found) (writing-habit-util-clock-minute (nth 1 found))
+                        (writing-habit-util-clock-minute (nth 2 found)))
                   taken)
             (push (writing-habit-checks-rescue-create
                    :missed m :offset (nth 0 found) :start (nth 1 found) :end (nth 2 found)
@@ -866,7 +819,7 @@ LEGEND is an alist of (CODE . DESCRIPTION) that gives the deadlines."
   (let ((best nil) (best-key nil))
     (dolist (item items)
       (let ((k (funcall key item)))
-        (when (or (null best-key) (writing-habit-checks--key< best-key k))
+        (when (or (null best-key) (writing-habit-util-key< best-key k))
           (setq best item best-key k))))
     best))
 
@@ -893,9 +846,9 @@ Return a plist, or nil when the week has no plan."
                                         (seq-filter (lambda (b) (nth 3 b))
                                                     (writing-habit-checks-personal-bests db week-start)))
                                 2)))
-             (monday (writing-habit-checks--abs week-start))
-             (before (writing-habit-checks--week-overall db (writing-habit-checks--iso (- monday 7))))
-             (after (writing-habit-checks--week-overall db (writing-habit-checks--iso (+ monday 7)))))
+             (monday (writing-habit-util-iso-to-day week-start))
+             (before (writing-habit-checks--week-overall db (writing-habit-util-day-to-iso (- monday 7))))
+             (after (writing-habit-checks--week-overall db (writing-habit-util-day-to-iso (+ monday 7)))))
         (dolist (block (writing-habit-checks-block-outcomes db week-start today))
           (cl-incf (cdr (assoc (plist-get block :status) counts))))
         (list :week-start week-start :planned planned :actual actual
@@ -911,9 +864,9 @@ Return a plist, or nil when the week has no plan."
   (let* ((b (plist-get week :blocks))
          (lines (list (format "Week starting: %s" (plist-get week :week-start))
                       (format "Minutes planned: %d (%s)" (plist-get week :planned)
-                              (writing-habit-checks--hours (plist-get week :planned)))
+                              (writing-habit-util-hours-string (plist-get week :planned)))
                       (format "Minutes written: %d (%s)" (plist-get week :actual)
-                              (writing-habit-checks--hours (plist-get week :actual)))
+                              (writing-habit-util-hours-string (plist-get week :actual)))
                       (format "Share of the plan kept: %d%%" (plist-get week :kept-pct))
                       (format "Blocks kept: %d" (cdr (assoc "kept" b)))
                       (format "Blocks kept in part: %d" (cdr (assoc "partial" b)))
@@ -931,7 +884,7 @@ Return a plist, or nil when the week has no plan."
     (when (plist-get week :next-planned)
       (setq lines (append lines (list (format "Minutes planned for next week: %d (%s)"
                                               (plist-get week :next-planned)
-                                              (writing-habit-checks--hours (plist-get week :next-planned)))))))
+                                              (writing-habit-util-hours-string (plist-get week :next-planned)))))))
     (string-join lines "\n")))
 
 (defun writing-habit-checks--date-words (iso)
@@ -948,8 +901,8 @@ Return a plist, or nil when the week has no plan."
          (time (list (format "Here is my writing week of %s." (writing-habit-checks--date-words
                                                                (plist-get week :week-start)))
                      (format "I planned %s of writing and wrote %s, which is %d%% of the plan."
-                             (writing-habit-checks--hours (plist-get week :planned))
-                             (writing-habit-checks--hours (plist-get week :actual))
+                             (writing-habit-util-hours-string (plist-get week :planned))
+                             (writing-habit-util-hours-string (plist-get week :actual))
                              (plist-get week :kept-pct))))
          (work '()) (more '())
          (met (plist-get week :met)) (committed (plist-get week :committed)))
@@ -985,7 +938,7 @@ Return a plist, or nil when the week has no plan."
                                               (writing-habit-checks--series marks)))))))
     (when (plist-get week :next-planned)
       (setq more (append more (list (format "Next week I have planned %s."
-                                            (writing-habit-checks--hours (plist-get week :next-planned)))))))
+                                            (writing-habit-util-hours-string (plist-get week :next-planned)))))))
     (string-join (mapcar (lambda (p) (string-join p " ")) (seq-remove #'null (list time work more)))
                  "\n\n")))
 
@@ -1021,7 +974,7 @@ or nil when no week of the semester has a plan."
                  (cell (assoc (writing-habit-checks--key project) totals)))
             (if cell (setcdr cell (list (nth 1 cell) (+ (nth 2 cell) (or (nth 2 row) 0))))
               (push (list (writing-habit-checks--key project) project (or (nth 2 row) 0)) totals))))
-        (when (member "block_objective" (writing-habit-checks--tables db))
+        (when (member "block_objective" (writing-habit-util-db-objects db))
           (let ((row (car (sqlite-select db "SELECT COUNT(*), COALESCE(SUM(done), 0) FROM block_objective
  WHERE day BETWEEN ? AND ?" (list start end)))))
             (setq committed (nth 0 row) met (nth 1 row)))
@@ -1052,19 +1005,19 @@ or nil when no week of the semester has a plan."
                      (format "Weeks with a plan: %d" (plist-get s :weeks))
                      (format "Planned weeks with some writing: %d" (plist-get s :weeks-written))
                      (format "Minutes planned: %d (%s)" (plist-get s :planned)
-                             (writing-habit-checks--hours (plist-get s :planned)))
+                             (writing-habit-util-hours-string (plist-get s :planned)))
                      (format "Minutes written: %d (%s)" (plist-get s :actual)
-                             (writing-habit-checks--hours (plist-get s :actual)))
+                             (writing-habit-util-hours-string (plist-get s :actual)))
                      (format "Share of the plan kept: %d%%" (writing-habit-checks-semester-pct s)))))
     (dolist (m (plist-get s :months))
       (setq lines (append lines (list (format "Month %s: %s written of %s planned, %d%% kept"
                                               (writing-habit-checks--month (nth 0 m))
-                                              (writing-habit-checks--hours (nth 2 m))
-                                              (writing-habit-checks--hours (nth 1 m))
+                                              (writing-habit-util-hours-string (nth 2 m))
+                                              (writing-habit-util-hours-string (nth 1 m))
                                               (writing-habit-checks--pct (nth 2 m) (nth 1 m)))))))
     (dolist (p (seq-take (plist-get s :projects) 3))
       (setq lines (append lines (list (format "Project with the most time: %s, %s"
-                                              (car p) (writing-habit-checks--hours (cdr p)))))))
+                                              (car p) (writing-habit-util-hours-string (cdr p)))))))
     (setq lines (append lines (mapcar (lambda (p) (concat "Project completed: " p))
                                       (plist-get s :completed))))
     (when (> (plist-get s :committed) 0)
@@ -1078,9 +1031,9 @@ or nil when no week of the semester has a plan."
   "Write the narrative of semester S without a model, in the writer's voice."
   (let* ((weeks (plist-get s :weeks))
          (time (list (format "During %s, I planned %s of writing over %d week%s and wrote %s, which is %d%% of the plan."
-                             (plist-get s :name) (writing-habit-checks--hours (plist-get s :planned))
+                             (plist-get s :name) (writing-habit-util-hours-string (plist-get s :planned))
                              weeks (if (= weeks 1) "" "s")
-                             (writing-habit-checks--hours (plist-get s :actual))
+                             (writing-habit-util-hours-string (plist-get s :actual))
                              (writing-habit-checks-semester-pct s))))
          (rated (mapcar (lambda (m) (cons (nth 0 m) (writing-habit-checks--pct (nth 2 m) (nth 1 m))))
                         (seq-filter (lambda (m) (> (nth 1 m) 0)) (plist-get s :months))))
@@ -1098,7 +1051,7 @@ or nil when no week of the semester has a plan."
     (when (plist-get s :projects)
       (push (format "Most of the time went to %s."
                     (writing-habit-checks--series
-                     (mapcar (lambda (p) (format "%s (%s)" (car p) (writing-habit-checks--hours (cdr p))))
+                     (mapcar (lambda (p) (format "%s (%s)" (car p) (writing-habit-util-hours-string (cdr p))))
                              (seq-take (plist-get s :projects) 3))))
             work))
     (setq work (append work (list (if (plist-get s :completed)
@@ -1124,12 +1077,12 @@ or nil when no week of the semester has a plan."
 (defun writing-habit-checks--weekday (iso)
   "Return the weekday of the ISO date, 0 for Monday."
   (mod (1- (calendar-day-of-week (calendar-gregorian-from-absolute
-                                  (writing-habit-checks--abs iso))))
+                                  (writing-habit-util-iso-to-day iso))))
        7))
 
 (defun writing-habit-checks--ensure-miss-table (db)
   "Create the block_miss table in DB when an older database lacks it."
-  (unless (member "block_miss" (writing-habit-checks--tables db))
+  (unless (member "block_miss" (writing-habit-util-db-objects db))
     (writing-habit-db-init db)))
 
 (defun writing-habit-checks-misses-find (db week-start &optional today)
@@ -1137,10 +1090,10 @@ or nil when no week of the semester has a plan."
 Each has :day :start :end :code :project :category :streak and :reason."
   (writing-habit-checks--ensure-miss-table db)
   (let* ((outcomes (writing-habit-checks-block-outcomes db week-start today))
-         (monday (writing-habit-checks--abs week-start))
+         (monday (writing-habit-util-iso-to-day week-start))
          (earlier (cl-loop for n from 1 to writing-habit-checks-miss-look-back
                            collect (writing-habit-checks-block-outcomes
-                                    db (writing-habit-checks--iso (- monday (* 7 n))) week-start)))
+                                    db (writing-habit-util-day-to-iso (- monday (* 7 n))) week-start)))
          (saved (sqlite-select db "SELECT day, start_time, code, reason FROM block_miss WHERE week_start = ?"
                                (list week-start)))
          (descriptions (sqlite-select db "SELECT code, description FROM project"))
@@ -1286,12 +1239,12 @@ BLOCKS and DAYS count the blocks and their days, and OBJECTIVES holds
   (let* ((key (plist-get plan :key))
          (lines (list (format "Week starting: %s" (plist-get plan :week-start))
                       (format "Minutes planned: %d (%s)" (plist-get plan :total)
-                              (writing-habit-checks--hours (plist-get plan :total)))
+                              (writing-habit-util-hours-string (plist-get plan :total)))
                       (format "Blocks planned: %d" (plist-get plan :blocks))
                       (format "Days with writing: %d" (plist-get plan :days)))))
     (dolist (p (seq-take (plist-get plan :projects) 3))
       (setq lines (append lines (list (format "Project: %s %s, %d minutes (%s)" (nth 0 p) (nth 1 p)
-                                              (nth 2 p) (writing-habit-checks--hours (nth 2 p)))))))
+                                              (nth 2 p) (writing-habit-util-hours-string (nth 2 p)))))))
     (setq lines (append lines (list (concat (format "Project that matters most: %s %s" (nth 0 key) (nth 1 key))
                                             (if (nth 3 key)
                                                 (format ", due %s (%s)" (nth 3 key)
@@ -1305,10 +1258,10 @@ BLOCKS and DAYS count the blocks and their days, and OBJECTIVES holds
   "Write the Monday message of PLAN without a model, in the writer's voice."
   (let* ((blocks (plist-get plan :blocks)) (days (plist-get plan :days))
          (projects (plist-get plan :projects)) (key (plist-get plan :key))
-         (named (mapcar (lambda (p) (format "%s (%s)" (nth 1 p) (writing-habit-checks--hours (nth 2 p))))
+         (named (mapcar (lambda (p) (format "%s (%s)" (nth 1 p) (writing-habit-util-hours-string (nth 2 p))))
                         (seq-take projects 3))))
     (concat (format "This week I plan %s of writing in %d block%s over %d day%s. "
-                    (writing-habit-checks--hours (plist-get plan :total))
+                    (writing-habit-util-hours-string (plist-get plan :total))
                     blocks (if (= blocks 1) "" "s") days (if (= days 1) "" "s"))
             (if (= (length projects) 1)
                 (format "All of it goes to %s." (car named))
@@ -1325,16 +1278,10 @@ BLOCKS and DAYS count the blocks and their days, and OBJECTIVES holds
 
 ;;;; Commands
 
-(defun writing-habit-checks--db-path ()
-  "Return the habit database to read, asking when none is known."
-  (or (and (boundp 'writing-habit-dispatch--last-db) writing-habit-dispatch--last-db)
-      (and (boundp 'writing-habit-default-db) writing-habit-default-db)
-      (read-file-name "Habit database: " nil nil t)))
-
 (defmacro writing-habit-checks--with-db (var &rest body)
   "Open the habit database as VAR around BODY."
   (declare (indent 1))
-  `(let ((,var (writing-habit-db-connect (writing-habit-checks--db-path))))
+  `(let ((,var (writing-habit-db-connect (writing-habit-util-db-path))))
      (unwind-protect (progn ,@body) (writing-habit-db-close ,var))))
 
 (defun writing-habit-checks-week-monday (table)
@@ -1342,7 +1289,7 @@ BLOCKS and DAYS count the blocks and their days, and OBJECTIVES holds
   (let* ((stem (and (writing-habit-table-path table)
                     (file-name-base (writing-habit-table-path table))))
          (months '("jan" "feb" "mar" "apr" "may" "jun" "jul" "aug" "sep" "oct" "nov" "dec"))
-         (today (writing-habit-checks--abs (writing-habit-checks--today))))
+         (today (writing-habit-util-iso-to-day (writing-habit-util-today))))
     (or (when (and stem (string-match "\\`\\([A-Za-z]+\\)[-_ ]?\\([0-9]\\{1,2\\}\\)\\(?:[-_].*\\)?\\'" stem))
           (let ((month (cl-position (downcase (substring (match-string 1 stem) 0 (min 3 (length (match-string 1 stem)))))
                                     months :test #'equal))
@@ -1355,7 +1302,7 @@ BLOCKS and DAYS count the blocks and their days, and OBJECTIVES holds
                   (let ((abs (calendar-absolute-from-gregorian (list (1+ month) day y))))
                     (when (or (null best) (< (abs (- abs today)) (abs (- best today))))
                       (setq best abs)))))
-              (and best (writing-habit-checks--iso best)))))
+              (and best (writing-habit-util-day-to-iso best)))))
         (read-string "Monday of this week (YYYY-MM-DD): "))))
 
 (defun writing-habit-checks--lists (table names)
@@ -1388,7 +1335,7 @@ Return the note plist of `writing-habit-coach-note'."
                  table (seq-remove (lambda (n) (equal n writing-habit-lists-completed))
                                    (mapcar #'car writing-habit-lists))))
          (result (writing-habit-checks-coverage-check
-                  legend lists (writing-habit-checks-slots table) monday (writing-habit-checks--today)))
+                  legend lists (writing-habit-checks-slots table) monday (writing-habit-util-today)))
          (plain (writing-habit-checks-coverage-plain result)))
     (if (null (writing-habit-checks-coverage-risks result))
         (message "%s" plain)
@@ -1431,8 +1378,8 @@ Return the note plist of `writing-habit-coach-note'."
   (interactive)
   (let* ((table (writing-habit-table-current))
          (monday (writing-habit-checks-week-monday table))
-         (start (writing-habit-checks--abs monday))
-         (today (writing-habit-checks--abs (writing-habit-checks--today)))
+         (start (writing-habit-util-iso-to-day monday))
+         (today (writing-habit-util-iso-to-day (writing-habit-util-today)))
          (profile (writing-habit-checks-profile))
          (slots (writing-habit-checks-slots table))
          (found (writing-habit-checks-misfits profile slots))
@@ -1505,8 +1452,8 @@ Return the note plist of `writing-habit-coach-note'."
   (interactive)
   (let* ((table (writing-habit-table-current))
          (monday (writing-habit-checks-week-monday table))
-         (today (writing-habit-checks--today))
-         (now (cons today (writing-habit-checks--minute (format-time-string "%H:%M"))))
+         (today (writing-habit-util-today))
+         (now (cons today (writing-habit-util-clock-minute (format-time-string "%H:%M"))))
          (slots (writing-habit-checks-slots table))
          (outcomes (writing-habit-checks--with-db db
                      (writing-habit-checks-block-outcomes db monday today)))
@@ -1533,8 +1480,8 @@ Return the row index."
                                            (cons start end)))
                         rows)))
     (unless row
-      (let* ((first (writing-habit-checks--minute start))
-             (before (seq-filter (lambda (i) (<= (writing-habit-checks--minute
+      (let* ((first (writing-habit-util-clock-minute start))
+             (before (seq-filter (lambda (i) (<= (writing-habit-util-clock-minute
                                                   (car (writing-habit-table-row-parsed (writing-habit-table-row-at table i))))
                                                  first))
                                  rows)))
@@ -1585,9 +1532,9 @@ Without arguments, `writing-habit-checks-semester' names the semester,
 or the last sixteen weeks stand in for it.  Run it before rolling the
 lists forward, while the completed list still holds the semester's work."
   (interactive)
-  (let* ((today (writing-habit-checks--today))
+  (let* ((today (writing-habit-util-today))
          (span (or (and name (list name start end)) writing-habit-checks-semester
-                   (list "this semester" (writing-habit-checks--iso (- (writing-habit-checks--abs today) 112))
+                   (list "this semester" (writing-habit-util-day-to-iso (- (writing-habit-util-iso-to-day today) 112))
                          today)))
          (completed (condition-case nil
                         (mapcar #'writing-habit-lists-entry-description
@@ -1621,7 +1568,7 @@ The coach only asks.  An empty answer removes a saved reason (Rule 6)."
   (let* ((monday (writing-habit-checks-week-monday (writing-habit-table-current)))
          (allowed (writing-habit-coach-allowed-p)))
     (writing-habit-checks--with-db db
-      (let ((found (writing-habit-checks-misses-find db monday (writing-habit-checks--today))))
+      (let ((found (writing-habit-checks-misses-find db monday (writing-habit-util-today))))
         (if (null found)
             (message "No block of this week has been missed so far, so there is nothing to ask about.")
           (let* ((asked (writing-habit-checks-misses-questions found (and allowed db) monday))
@@ -1653,7 +1600,7 @@ Nothing is sent.  Edit the draft and copy it with \\`C-c C-c'."
                                                     (writing-habit-checks-slot-minutes s))))))))
     (unwind-protect
         (let* ((objectives
-                (when (and db (member "block_objective" (writing-habit-checks--tables db)))
+                (when (and db (member "block_objective" (writing-habit-util-db-objects db)))
                   (mapcar (lambda (r) (cons (nth 0 r) (nth 1 r)))
                           (sqlite-select db "SELECT code, text FROM block_objective WHERE week_start = ?
  AND done = 0 ORDER BY day, start_time, position, objective_id" (list monday)))))

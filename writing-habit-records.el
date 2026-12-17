@@ -39,56 +39,14 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-
-(defun writing-habit-records--abs (iso)
-  "Return the absolute day number of the ISO date string ISO."
-  (calendar-absolute-from-gregorian
-   (list (string-to-number (substring iso 5 7))
-         (string-to-number (substring iso 8 10))
-         (string-to-number (substring iso 0 4)))))
-
-(defun writing-habit-records--iso (day)
-  "Return the absolute day number DAY as an ISO date string."
-  (let ((date (calendar-gregorian-from-absolute day)))
-    (format "%04d-%02d-%02d" (nth 2 date) (nth 0 date) (nth 1 date))))
-
-(defun writing-habit-records--today ()
-  "Return today as an ISO date string."
-  (format-time-string "%Y-%m-%d"))
-
-(defun writing-habit-records--minute (clock)
-  "Return the minute of the day of the HH:MM string CLOCK, or nil."
-  (when (and clock (string-match "\\`\\([0-9]+\\):\\([0-9]+\\)" clock))
-    (+ (* 60 (string-to-number (match-string 1 clock)))
-       (string-to-number (match-string 2 clock)))))
-
-(defun writing-habit-records--tables (db)
-  "Return the names of the tables and views of DB."
-  (mapcar #'car (sqlite-select db "SELECT name FROM sqlite_master
- WHERE type IN ('table','view')")))
-
-(defun writing-habit-records--key< (a b)
-  "Compare the key lists A and B element by element.
-Numbers compare by value, strings by `string<', and booleans as nil
-before t."
-  (catch 'done
-    (while (or a b)
-      (let ((x (car a)) (y (car b)))
-        (cond ((and (numberp x) (numberp y))
-               (unless (= x y) (throw 'done (< x y))))
-              ((and (stringp x) (stringp y))
-               (unless (string= x y) (throw 'done (string< x y))))
-              (t (let ((x (if x 1 0)) (y (if y 1 0)))
-                   (unless (= x y) (throw 'done (< x y)))))))
-      (setq a (cdr a) b (cdr b)))
-    nil))
+(require 'writing-habit-util)
 
 (defun writing-habit-records--first-max (key items)
   "Return the first of ITEMS with the largest KEY, as Python's max does."
   (let ((best nil) (best-key nil))
     (dolist (item items)
       (let ((k (funcall key item)))
-        (when (or (null best-key) (writing-habit-records--key< best-key k))
+        (when (or (null best-key) (writing-habit-util-key< best-key k))
           (setq best item best-key k))))
     best))
 
@@ -100,25 +58,25 @@ The status is kept at half the planned minutes or more, partial below
 that, missed at none, and ahead for a block after TODAY.  The plist's
 :review holds the block's focus and objectives when it was reviewed.  A
 port of review.block_outcomes."
-  (let* ((today (or today (writing-habit-records--today)))
+  (let* ((today (or today (writing-habit-util-today)))
          (blocks (sqlite-select db "SELECT b.day, b.start_time, b.end_time, b.planned_min, p.code, c.name
  FROM plan_block b JOIN project p USING(project_id) JOIN category c USING(category_id)
  WHERE b.week_start = ? ORDER BY b.day, b.start_time, p.code" (list week-start)))
          (sessions (sqlite-select db "SELECT s.day, s.start_time, s.end_time, s.actual_min, p.code
  FROM session s JOIN project p USING(project_id) WHERE s.week_start = ?" (list week-start)))
-         (reviews (when (member "session_review" (writing-habit-records--tables db))
+         (reviews (when (member "session_review" (writing-habit-util-db-objects db))
                     (sqlite-select db "SELECT day, start_time, code, focus, objectives_committed,
  objectives_met FROM session_review WHERE week_start = ?" (list week-start))))
          (used '()) (out '()))
     (dolist (b blocks)
-      (let ((first (writing-habit-records--minute (nth 1 b)))
-            (last (writing-habit-records--minute (nth 2 b)))
+      (let ((first (writing-habit-util-clock-minute (nth 1 b)))
+            (last (writing-habit-util-clock-minute (nth 2 b)))
             (planned (nth 3 b)) (actual 0) (index -1))
         (dolist (s sessions)
           (setq index (1+ index))
           (when (and (equal (nth 0 s) (nth 0 b)) (equal (nth 4 s) (nth 4 b)))
-            (let ((s-first (writing-habit-records--minute (nth 1 s)))
-                  (s-last (writing-habit-records--minute (nth 2 s))))
+            (let ((s-first (writing-habit-util-clock-minute (nth 1 s)))
+                  (s-last (writing-habit-util-clock-minute (nth 2 s))))
               (if (or (null s-first) (null s-last))
                   (let ((key (list (nth 0 b) (nth 4 b) index)))
                     (unless (member key used)
@@ -143,7 +101,7 @@ port of review.block_outcomes."
 
 (defun writing-habit-records-has-records (db week-start)
   "Return non-nil when an objective or a review is in DB for WEEK-START."
-  (let ((tables (writing-habit-records--tables db)))
+  (let ((tables (writing-habit-util-db-objects db)))
     (and (member "block_objective" tables) (member "session_review" tables)
          (or (sqlite-select db "SELECT 1 FROM block_objective WHERE week_start = ? LIMIT 1"
                             (list week-start))
@@ -188,7 +146,7 @@ Only weeks up to WEEK-START count."
     (let ((run 0) (longest 0) (longest-end nil) (previous nil))
       (dolist (row (sqlite-select db "SELECT day FROM v_day_actual WHERE worked = 1 AND week_start <= ?
  ORDER BY day" (list week-start)))
-        (let ((day (writing-habit-records--abs (car row))))
+        (let ((day (writing-habit-util-iso-to-day (car row))))
           (setq run (if (and previous (= (- day previous) 1)) (1+ run) 1))
           (when (> run longest) (setq longest run longest-end day))
           (setq previous day)))
@@ -196,12 +154,12 @@ Only weeks up to WEEK-START count."
         (let* ((weekday (mod (1- (calendar-day-of-week
                                   (calendar-gregorian-from-absolute longest-end)))
                              7))
-               (end-week (writing-habit-records--iso (- longest-end weekday))))
+               (end-week (writing-habit-util-day-to-iso (- longest-end weekday))))
           (push (list "Longest run of writing days"
                       (format "%d day%s" longest (if (= longest 1) "" "s"))
                       end-week (equal end-week week-start))
                 out))))
-    (when (member "v_week_review" (writing-habit-records--tables db))
+    (when (member "v_week_review" (writing-habit-util-db-objects db))
       (let* ((rows (sqlite-select db "SELECT week_start, met, mean_focus, reviews FROM v_week_review
  WHERE week_start <= ?" (list week-start)))
              (met (seq-filter (lambda (r) (and (nth 1 r) (> (nth 1 r) 0))) rows))
@@ -228,7 +186,7 @@ Only weeks up to WEEK-START count."
   "Compare the plan kept in DB in weeks with and without the coach.
 Only weeks up to END-WEEK count.  Return a plist, or nil until each side
 has two planned weeks."
-  (when (member "ai_log" (writing-habit-records--tables db))
+  (when (member "ai_log" (writing-habit-util-db-objects db))
     (let* ((with-ai (mapcar #'car (sqlite-select db "SELECT DISTINCT week_start FROM ai_log WHERE week_start IS NOT NULL")))
            (rows (sqlite-select db (concat "SELECT week_start, planned_min, actual_min FROM v_week_overall"
                                            " WHERE planned_min > 0"

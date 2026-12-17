@@ -61,6 +61,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'writing-habit-util)
 
 (defconst writing-habit-name-days
   '("Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun")
@@ -558,11 +559,6 @@ Each plist has :start, :end, :text, :lead, :iso, :mon, :day, :year, :m,
     (let ((abs (calendar-absolute-from-gregorian (list month day year))))
       (and (equal (calendar-gregorian-from-absolute abs) (list month day year)) abs))))
 
-(defun writing-habit-name--iso (abs)
-  "Return the ISO date of the absolute day ABS."
-  (let ((g (calendar-gregorian-from-absolute abs)))
-    (format "%04d-%02d-%02d" (nth 2 g) (nth 0 g) (nth 1 g))))
-
 (defun writing-habit-name--resolve (date reference)
   "Return the absolute day DATE names, guessing its year from REFERENCE.
 DATE is a plist from `writing-habit-name--loose-dates', and REFERENCE an
@@ -657,7 +653,7 @@ year, today by default."
           (unless (plist-get date :lead)
             (let ((found (writing-habit-name--resolve date reference)))
               (when found
-                (setq deadline (writing-habit-name--iso found) chosen date)))))
+                (setq deadline (writing-habit-util-day-to-iso found) chosen date)))))
         (let ((projects (writing-habit-name--project-tokens text)))
           (if projects
               (progn

@@ -60,6 +60,7 @@
 (require 'writing-habit-coach)
 (require 'writing-habit-db)
 (require 'writing-habit-lists)
+(require 'writing-habit-util)
 
 (declare-function writing-habit-table-current "writing-habit-table-mode")
 (declare-function writing-habit-table--row-at-point "writing-habit-table-mode")
@@ -174,21 +175,10 @@ several blocks, ask which one is meant."
 
 ;;;; The database
 
-(defun writing-habit-objectives--db-path ()
-  "Return the habit database to use, asking when none is known."
-  (or (and (boundp 'writing-habit-dispatch--last-db) writing-habit-dispatch--last-db)
-      (and (boundp 'writing-habit-default-db) writing-habit-default-db)
-      (read-file-name "Habit database: " nil nil t)))
-
-(defun writing-habit-objectives--table-p (db table)
-  "Return non-nil when DB has TABLE."
-  (sqlite-select db "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
-                 (list table)))
-
 (defun writing-habit-objectives-rows (db day start code)
   "Return (ID TEXT DONE ORIGIN) for each objective of a block in DB, in order.
 The block is keyed by DAY, START, and CODE, as in the Python port."
-  (when (writing-habit-objectives--table-p db "block_objective")
+  (when (writing-habit-util-table-p db "block_objective")
     (sqlite-select db "SELECT objective_id, text, done, origin FROM block_objective
  WHERE day = ? AND start_time = ? AND code = ? ORDER BY position, objective_id"
                    (list day start code))))
@@ -214,7 +204,7 @@ default, grasscatcher, or ai."
 
 (defun writing-habit-objectives-last-next-step (db code day start)
   "Return the latest next-step note in DB for CODE before DAY and START."
-  (when (writing-habit-objectives--table-p db "session_review")
+  (when (writing-habit-util-table-p db "session_review")
     (caar (sqlite-select db "SELECT next_step FROM session_review WHERE code = ?
  AND next_step IS NOT NULL AND next_step != ''
  AND (day < ? OR (day = ? AND start_time < ?))
@@ -394,7 +384,7 @@ The list shows each objective checked or not, how many were met, and
 where an objective came from when the coach or the grasscatcher wrote it."
   (interactive)
   (let* ((block (or block (writing-habit-objectives-block-at-point)))
-         (db-path (or db-path (writing-habit-objectives--db-path))))
+         (db-path (or db-path (writing-habit-util-db-path))))
     (pop-to-buffer (writing-habit-objectives--buffer block db-path))))
 
 (defun writing-habit-objectives--stuck (db block)
@@ -420,7 +410,7 @@ Nothing is asked in an AI-off week."
   (when writing-habit-coach-ai-off
     (user-error "This is an AI-off week, so the coach stays quiet"))
   (let* ((block (or block (writing-habit-objectives-block-at-point)))
-         (db-path (or db-path (writing-habit-objectives--db-path))))
+         (db-path (or db-path (writing-habit-util-db-path))))
     (writing-habit-objectives--with-db db db-path
       (let* ((stuck (writing-habit-objectives--stuck db block))
              (task (or task
@@ -455,7 +445,7 @@ Nothing is asked in an AI-off week."
              (if-then (cdr parsed))
              (lines (append items (when (and items if-then (not (string-empty-p if-then)))
                                     (list (concat "Note: " if-then)))))
-             (log-id (when (writing-habit-objectives--table-p db "ai_log")
+             (log-id (when (writing-habit-util-table-p db "ai_log")
                        (writing-habit-coach-log
                         db "objectives" source facts
                         (if items (string-join lines "\n") writing-habit-objectives-plain-advice)

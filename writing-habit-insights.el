@@ -52,6 +52,7 @@
 (require 'writing-habit-lists)
 (require 'writing-habit-records)
 (require 'writing-habit-table)
+(require 'writing-habit-util)
 
 (declare-function writing-habit-table-current "writing-habit-table-mode")
 (declare-function writing-habit-table--apply "writing-habit-table-mode" (model))
@@ -85,11 +86,6 @@
     (if (cl-oddp n)
         (nth (/ n 2) sorted)
       (/ (+ (nth (1- (/ n 2)) sorted) (nth (/ n 2) sorted)) 2.0))))
-
-(defun writing-habit-insights--hours (minutes)
-  "Return MINUTES as 7 h 30 min, or 45 min."
-  (let ((h (/ minutes 60)) (m (% minutes 60)))
-    (if (> h 0) (format "%d h %02d min" h m) (format "%d min" m))))
 
 (defun writing-habit-insights--numbers (text)
   "Return the whole numbers in TEXT."
@@ -544,11 +540,11 @@ nil when there is no earlier planned week."
 (defun writing-habit-insights-plain-size (size)
   "Write the suggestion SIZE plainly."
   (let ((text (format "Plan about %s of writing next week. That is what you actually wrote in a typical week of %s, where you planned %s."
-                      (writing-habit-insights--hours (plist-get size :minutes)) (plist-get size :basis)
-                      (writing-habit-insights--hours (plist-get size :median-planned)))))
+                      (writing-habit-util-hours-string (plist-get size :minutes)) (plist-get size :basis)
+                      (writing-habit-util-hours-string (plist-get size :median-planned)))))
     (if (and (plist-get size :current) (> (plist-get size :current) (plist-get size :minutes)))
         (format "%s The week as planned holds %s, so trimming it toward the suggestion makes the plan easier to keep."
-                text (writing-habit-insights--hours (plist-get size :current)))
+                text (writing-habit-util-hours-string (plist-get size :current)))
       text)))
 
 (defun writing-habit-insights-size-facts (size)
@@ -568,7 +564,7 @@ nil when there is no earlier planned week."
    (lambda (reply)
      (let ((text (writing-habit-coach-clean reply)))
        (if (or (string-search (number-to-string (plist-get size :minutes)) text)
-               (string-search (writing-habit-insights--hours (plist-get size :minutes)) text))
+               (string-search (writing-habit-util-hours-string (plist-get size :minutes)) text))
            text
          (concat (writing-habit-insights-plain-size size) " " text))))
    db week))
